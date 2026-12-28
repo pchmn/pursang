@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="Pursang's icon, a red horse coming out of a phone">
+
 # Pursang
 
 iOS simulators and Android emulators for the Mac, in pure [Blood](https://github.com/anomalyco/blood).
@@ -18,14 +20,20 @@ It reads the simulator through Xcode's private frameworks, so an Xcode update ca
 
 ## Install
 
-There is no download yet: build it from source. It needs an Apple silicon Mac, Xcode 26, the Android SDK, Blood 0.0.25, simslim and avdslim, and `wasm-ld` for the page (`brew install lld`).
+It needs an Apple silicon Mac with macOS 15 or later, and, for the devices themselves, Xcode 26 and [simslim](https://github.com/MobAI-App/simslim) for iOS, the Android SDK and [avdslim](https://github.com/kdbhalala/avdslim) for Android.
+
+Download the DMG from the [latest release](https://github.com/pchmn/pursang/releases/latest) and drag Pursang to Applications. The app is not notarized by Apple, so macOS blocks it the first time: open it once, then allow it in System Settings > Privacy & Security > Open Anyway. If it stays blocked, run `xattr -dr com.apple.quarantine /Applications/Pursang.app`.
+
+### From source
+
+It also needs Blood 0.0.25, and `wasm-ld` for the page (`brew install lld`).
 
 ```sh
 ./build.sh                  # writes dist/Pursang.app
 rm -rf /Applications/Pursang.app && ditto dist/Pursang.app /Applications/Pursang.app
 ```
 
-`blood test` runs the tests.
+`./dmg.sh` builds `dist/Pursang-<version>.dmg`, with the version of `app/Info.plist`. `blood test` runs the tests.
 
 ## In ivin
 
@@ -91,6 +99,6 @@ In `web/page`, `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window
 
 - [Blood](https://github.com/anomalyco/blood)'s web host, in `web/page` (MIT, `web/page/LICENSE`)
 - [serve-sim](https://github.com/expo/expo-device-hub/tree/main/packages/serve-sim), whose way of reading and driving a simulator `sim` rewrites in Blood (Apache-2.0, `licenses/`)
-- [scrcpy](https://github.com/Genymobile/scrcpy)'s server, downloaded by `build.sh` (Apache-2.0)
+- [scrcpy](https://github.com/Genymobile/scrcpy)'s server, downloaded by `build.sh` (Apache-2.0, `licenses/`)
 - [Instrument Serif](https://github.com/Instrument/instrument-serif) (OFL, `view/fonts/OFL.txt`), and the look of [Bloodify](https://github.com/awesamarth/bloodify) (MIT)
 - a [Phosphor](https://github.com/phosphor-icons/core) icon in the plugin (MIT)

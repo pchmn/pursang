@@ -14,7 +14,7 @@ scrcpy=4.0
 scrcpy_sha=84924bd564a1eb6089c872c7521f968058977f91f5ff02514a8c74aff3210f3a
 app=dist/Pursang.app/Contents
 res="$app/Resources"
-mkdir -p "$res/tools" "$res/web" "$res/fonts" "$app/MacOS"
+mkdir -p "$res/tools" "$res/web" "$res/fonts" "$res/licenses" "$app/MacOS"
 is_scrcpy() { echo "$scrcpy_sha  $res/tools/scrcpy-server" | shasum -a 256 -c - >/dev/null 2>&1; }
 if ! is_scrcpy; then
     curl -fsSL -o "$res/tools/scrcpy-server" "https://github.com/Genymobile/scrcpy/releases/download/v$scrcpy/scrcpy-server-v$scrcpy"
@@ -27,6 +27,12 @@ cp tools/*.sh "$res/tools/"
 "$blood" build pursang.app.main -o "$app/MacOS/pursang-app"
 cp web/page/*.js web/page/ui.wgsl web/page/index.html web/page/LICENSE view/fonts/titles.ttf "$res/web/"
 cp app/Info.plist "$app/"
+cp app/icon.icns "$res/"
+cp LICENSE licenses/* "$res/licenses/"
 cp view/fonts/* "$res/fonts/"
 cp app/launch.sh "$app/MacOS/pursang"
 chmod +x "$app/MacOS/pursang"
+
+# Without a seal on the whole bundle, macOS calls a downloaded app damaged and offers no way to open it.
+codesign --force --sign - "$res/pursang-server" "$app/MacOS/pursang-app"
+codesign --force --sign - dist/Pursang.app
