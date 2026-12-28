@@ -1,0 +1,10 @@
+/// What this program's own windows are worth drawing.
+namespace pursang.sim
+
+const VISIBLE: u64 = 1 << 1
+
+/// Whether some part of the app's windows is on screen. Call it from the main thread.
+pub fn window_visible() -> bool needs { Apple } {
+    let app = ask(Apple.class(c"NSApplication"), c"sharedApplication")
+    !responds(app, c"occlusionState") || ask(app, c"occlusionState") & VISIBLE != 0
+}

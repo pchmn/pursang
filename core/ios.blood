@@ -18,6 +18,17 @@ priv struct Simulator {
     memory: Option<Memory>
 }
 
+/// Changes when a simulator starts, stops, comes or goes: CoreSimulator then writes its `device.plist`.
+pub fn mark(dir: str) -> str needs { std.sys.Fs } {
+    let parts: Vec<str> = []
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        let written = try { std.sys.Fs.stat("$dir/${entry.name}/device.plist")?.modified.ns } catch { std.sys.IoError { .. } => continue }
+        parts.push("${entry.name}:$written")
+    }
+    parts.sort()
+    std.text.join(parts, " ")
+}
+
 pub fn list() -> Vec<pursang.Device> needs { pursang.Tools } fails { pursang.ToolError } {
     parse(pursang.Tools.run(["simslim", "list", "--json"], pursang.READ_LIMIT_S)?)?
 }

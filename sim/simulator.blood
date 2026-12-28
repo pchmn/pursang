@@ -11,6 +11,24 @@ pub struct Simulator { device: u64, kit: u64 }
 pub fn open(udid: str, developer_dir: str) -> Simulator needs { Apple } fails { SimError } {
     let pool = Apple.push_pool()
     defer Apple.pop_pool(pool)
+    let (kit, devices) = reach(developer_dir)?
+    for i in 0..ask(devices, c"count") {
+        let device = ask_1(devices, c"objectAtIndex:", i)
+        if text_of(ask(ask(device, c"UDID"), c"UUIDString")) != udid { continue }
+        return Simulator { device: Apple.retain(device), kit }
+    }
+    fail SimError { why: if devices == 0 { "this Xcode does not let pursang reach its simulators" } else { "no such simulator" } }
+}
+
+/// Loads Xcode's frameworks ahead of the first [[open]], which would take a third of a second more.
+pub fn prepare(developer_dir: str) needs { Apple } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let _ = try reach(developer_dir)
+}
+
+// SimulatorKit, and the simulators.
+priv fn reach(developer_dir: str) -> (u64, u64) needs { Apple } fails { SimError } {
     let _ = Apple.dlopen(c"/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW)
     let kit: u64 = 0
     let dir: u64 = 0
@@ -22,13 +40,7 @@ pub fn open(udid: str, developer_dir: str) -> Simulator needs { Apple } fails { 
         } catch { std.Malformed { .. } => fail SimError { why: "Xcode's path is not usable" } }
     }
     let context = ask_2(Apple.class(c"SimServiceContext"), c"sharedServiceContextForDeveloperDir:error:", dir, 0)
-    let devices = ask(ask_1(context, c"defaultDeviceSetWithError:", 0), c"devices")
-    for i in 0..ask(devices, c"count") {
-        let device = ask_1(devices, c"objectAtIndex:", i)
-        if text_of(ask(ask(device, c"UDID"), c"UUIDString")) != udid { continue }
-        return Simulator { device: Apple.retain(device), kit }
-    }
-    fail SimError { why: if devices == 0 { "this Xcode does not let pursang reach its simulators" } else { "no such simulator" } }
+    (kit, ask(ask_1(context, c"defaultDeviceSetWithError:", 0), c"devices"))
 }
 
 pub fn Simulator.close(s: Simulator) needs { Apple } { Apple.release(s.device) }

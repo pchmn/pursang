@@ -25,6 +25,7 @@ pub shareable extern service Apple {
     fn send(object: u64, selector: u64) -> u64 = "objc_msgSend"
     fn send_1(object: u64, selector: u64, a: u64) -> u64 = "objc_msgSend"
     fn send_2(object: u64, selector: u64, a: u64, b: u64) -> u64 = "objc_msgSend"
+    fn send_3(object: u64, selector: u64, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend"
     fn send_text(object: u64, selector: u64, a: std.ffi.CStr) -> u64 = "objc_msgSend"
     fn send_input(object: u64, selector: u64, message: u64, free_when_done: bool, queue: u64, done: u64) = "objc_msgSend"
     fn utf8(object: u64, selector: u64) -> Option<std.ffi.CStr> = "objc_msgSend"
@@ -85,7 +86,7 @@ pub shareable extern service Kit {
 
 pub struct SimError { pub why: str }
 
-priv fn responds(object: u64, name: std.ffi.CStr) -> bool needs { Apple } {
+fn responds(object: u64, name: std.ffi.CStr) -> bool needs { Apple } {
     // Only the low byte of a BOOL is set.
     object != 0 && Apple.send_1(object, Apple.selector(c"respondsToSelector:"), Apple.selector(name)) & 0xff != 0
 }

@@ -22,9 +22,9 @@ if ! is_scrcpy; then
 fi
 cp tools/*.sh "$res/tools/"
 
-"$blood" build pursang.web --emit cdylib --target wasm32-unknown-unknown --opt z -o "$res/web/surface.wasm"
+"$blood" build pursang.web --emit cdylib --target wasm32-unknown-unknown --opt z --lto full -o "$res/web/surface.wasm"
 "$blood" build pursang.server.main -o "$res/pursang-server"
-"$blood" build pursang.app.main -o "$app/MacOS/pursang-app"
+"$blood" build pursang.app.main --opt z --lto full -o "$app/MacOS/pursang-app"
 cp web/page/*.js web/page/ui.wgsl web/page/index.html web/page/LICENSE view/fonts/titles.ttf "$res/web/"
 cp app/Info.plist "$app/"
 cp app/icon.icns "$res/"

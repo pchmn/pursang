@@ -7,15 +7,23 @@ pub fn main() -> u8 {
 }
 
 const READ_EVERY_NS: u64 = 3_000_000_000
+const LIST_EVERY_NS: u64 = 100_000_000
+// Long enough to come back to a window left for a moment without opening its screens again.
+const HIDDEN_SCREEN_NS: u64 = 20_000_000_000
+// How long after a change the screen is still watched at each frame. Under a second: a clock on it ticks.
+const LIVELY_NS: u64 = 250_000_000
+const FRAME_MS: u64 = 8
+const STILL_MS: u64 = 30
+const IDLE_MS: u64 = 250
 
 priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, pursang.Tools, pursang.Deck, Stage, pursang.sim.Apple, pursang.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } {
-    let avd_dir = pursang.android.avd_dir()
+    let folders = pursang.folders()
     let tools_dir = std.sys.Env.var("PURSANG_TOOLS") ?? ""
     scope {
-        let a = fork { pursang.work(avd_dir, tools_dir) }
-        let b = fork { pursang.work(avd_dir, tools_dir) }
-        let c = fork { pursang.keep_reading(avd_dir) }
-        let d = fork { pursang.keep_reading(avd_dir) }
+        let a = fork { pursang.work(folders, tools_dir) }
+        let b = fork { pursang.work(folders, tools_dir) }
+        let c = fork { pursang.keep_reading(folders) }
+        let d = fork { pursang.keep_reading(folders) }
         let e = fork { hold_screens(.Ios, tools_dir) }
         let f = fork { hold_screens(.Android, tools_dir) }
         show()
@@ -42,8 +50,11 @@ priv fn show() needs { std.sys.Env, pursang.Deck, Stage, pursang.sim.Apple, ui.W
     r.font(pursang.view.TITLES, ".AppleSystemUIFont", 3)
     if std.sys.Env.var("PURSANG_FONTS") is .Some(dir) { r.font(pursang.view.TITLES, "$dir/titles.ttf") }
     // How long the window waits before it looks at the deck again, which cannot wake it.
-    r.set_idle_wait_ms(250)
+    r.set_idle_wait_ms(IDLE_MS)
     let read_at: u64 = 0
+    let listed_at: u64 = 0
+    let changed_at: u64 = 0
+    let seen_at = std.perf.now_ns()
     let ios = Open { platform: .Ios, size: (0, 0) }
     defer ios.forget()
     let android = Open { platform: .Android, size: (0, 0) }
@@ -54,24 +65,41 @@ priv fn show() needs { std.sys.Env, pursang.Deck, Stage, pursang.sim.Apple, ui.W
         { _id, s, mut v => pursang.view.draw(s, mut v) },
         { mut s, move m, mut cmds => pursang.view.on(mut s, move m, mut cmds) },
     ) {
-        while state.take_job() is .Some(job) { let _ = pursang.Deck.submit(move job) }
+        while state.take_job() is .Some(job) {
+            let _ = pursang.Deck.submit(move job)
+            listed_at = 0
+        }
         let now = std.perf.now_ns()
-        if read_at == 0 || now - read_at > READ_EVERY_NS {
+        let visible = pursang.sim.window_visible()
+        if visible { seen_at = now }
+        // The first reading does not wait for the window to appear.
+        if read_at == 0 || visible && now - read_at > READ_EVERY_NS {
             read_at = now
             pursang.Deck.want(.Ios)
             pursang.Deck.want(.Android)
         }
-        let listing = pursang.Deck.listing()
-        if listing != state.listing {
-            state.take_listing(move listing)
-            r.invalidate_all()
+        if now - listed_at > LIST_EVERY_NS {
+            listed_at = now
+            let listing = pursang.Deck.listing()
+            if listing != state.listing {
+                state.take_listing(move listing)
+                r.invalidate_all()
+            }
         }
-        if ios.follow(mut state, now) { r.invalidate_all() }
-        if android.follow(mut state, now) { r.invalidate_all() }
-        // A shown screen is looked at once per frame.
-        r.set_idle_wait_ms(if state.live_screen().is_some() { 8 } else { 250 })
+        if !state.inputs.is_empty() { changed_at = now }
+        let away = now - seen_at > HIDDEN_SCREEN_NS
+        if ios.follow(mut state, now, away) { r.invalidate_all() }
+        if android.follow(mut state, now, away) { r.invalidate_all() }
+        if !visible {
+            r.set_idle_wait_ms(IDLE_MS)
+            continue
+        }
         let drawn = false
         let _ = r.with_window(ui.app.MAIN, { mut sh => drawn = if state.shown is .Ios { ios.bind(mut sh) } else { android.bind(mut sh) } })
-        if drawn { r.invalidate_all() }
+        if drawn {
+            changed_at = now
+            r.invalidate_all()
+        }
+        r.set_idle_wait_ms(if state.live_screen().is_none() { IDLE_MS } else if now - changed_at < LIVELY_NS { FRAME_MS } else { STILL_MS })
     }
 }

@@ -4,7 +4,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
     provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, pursang.Tools.Live, pursang.Deck.Memory, pursang.sim.Apple, pursang.sim.Kit } {
         let token = std.sys.Env.var("PURSANG_TOKEN") ?? new_token()?
         let port = std.num.parse_u64(std.sys.Env.var("PURSANG_PORT") ?? "0") ?? 0
-        let avd_dir = pursang.android.avd_dir()
+        let folders = pursang.folders()
         let listener = http.listen(port.to_u16())?
         defer { std.sys.Net.close(move listener) ?? () }
         let screens_listener = http.listen(0)?
@@ -17,11 +17,12 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
         provide { Api.App(token.clone(), std.sys.Env.var("PURSANG_WEB") ?? "", screens_port) } {
             scope {
-                let a = fork { pursang.work(avd_dir, tools_dir) }
-                let b = fork { pursang.work(avd_dir, tools_dir) }
-                let c = fork { pursang.work(avd_dir, tools_dir) }
-                let d = fork { pursang.keep_reading(avd_dir) }
-                let e = fork { pursang.keep_reading(avd_dir) }
+                let a = fork { pursang.work(folders, tools_dir) }
+                let b = fork { pursang.work(folders, tools_dir) }
+                let c = fork { pursang.work(folders, tools_dir) }
+                let d = fork { pursang.keep_reading(folders) }
+                let e = fork { pursang.keep_reading(folders) }
+                let ready = fork { prepare() }
                 pursang.Deck.want(.Ios)
                 pursang.Deck.want(.Android)
                 // One fork is one screen open at a time.
@@ -52,12 +53,17 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                 std.tasks.Task.join_ok(move c)
                 std.tasks.Task.join_ok(move d)
                 std.tasks.Task.join_ok(move e)
+                std.tasks.Task.join_ok(move ready)
                 if failure.is_empty() { return 0 }
                 std.sys.Stdio.eprintln(failure)
                 1
             }
         }
     } }
+}
+
+priv fn prepare() needs { pursang.Tools, pursang.sim.Apple } {
+    if (try pursang.Tools.run(["xcode-select", "-p"], pursang.READ_LIMIT_S)) is .Ok(dir) { pursang.sim.prepare(dir.trim()) }
 }
 
 priv fn new_token() -> str needs { std.sys.Random } fails { std.os.Errno } {

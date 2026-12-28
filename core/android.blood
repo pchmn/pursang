@@ -15,9 +15,24 @@ pub struct Emulator {
     pub low_ram: bool
 }
 
+/// Changes when an emulator starts or stops, or an AVD comes or goes.
+pub fn mark(dir: str) -> str needs { pursang.Tools, std.sys.Fs } {
+    let parts: Vec<str> = []
+    for entry in std.sys.Fs.list(dir) ?? [] { if entry.name.ends_with(".ini") { parts.push(entry.name.clone()) } }
+    if parts.is_empty() { return "" }
+    let emulators = try { running()? } catch { pursang.ToolError { .. } => return "" }
+    for e in emulators { parts.push("${e.pid}:${e.avd}") }
+    parts.sort()
+    std.text.join(parts, " ")
+}
+
+priv fn running() -> Vec<Emulator> needs { pursang.Tools } fails { pursang.ToolError } {
+    parse_ps(pursang.Tools.run(["ps", "-axo", "pid=,args="], pursang.READ_LIMIT_S)?)
+}
+
 pub fn list(avds: Vec<Avd>) -> Vec<pursang.Device> needs { pursang.Tools } fails { pursang.ToolError } {
     if avds.is_empty() { return [] }
-    let emulators = parse_ps(pursang.Tools.run(["ps", "-axo", "pid=,args="], pursang.READ_LIMIT_S)?)
+    let emulators = running()?
     let devices: Vec<pursang.Device> = []
     for avd in avds {
         let emulator = emulators.find({ e => e.avd == avd.name })
@@ -40,11 +55,6 @@ pub fn to_device(avd: Avd, emulator: Option<Emulator>, ram_bytes: Option<u64>) -
         busy: .None
         error: .None
     }
-}
-
-pub fn avd_dir() -> str needs { std.sys.Env } {
-    let home = std.sys.Env.var("HOME") ?? ""
-    std.sys.Env.var("ANDROID_AVD_HOME") ?? "$home/.android/avd"
 }
 
 pub fn read_avds(dir: str) -> Vec<Avd> needs { std.sys.Fs } {

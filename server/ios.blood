@@ -50,7 +50,7 @@ pub fn show(page: std.os.Fd, id: str, keyboard: pursang.sim.Keyboard) needs { pu
     scope {
         let pump = fork { try send_video(page, simulator, keyboard) }
         let heard = try pursang.server.screens.listen(page, { text, bytes => {
-            if text { paste(id, bytes, mut input) } else if read_asked(bytes) is .Some(asked) { obey(id, asked, keyboard, mut input) }
+            if text { paste(id, bytes, mut input) } else if read_asked(bytes) is .Some(asked) { obey(simulator, id, asked, keyboard, mut input) }
             .Ok(())
         } })
         std.tasks.Task.cancel(move pump)
@@ -104,11 +104,11 @@ priv fn film(page: std.os.Fd, simulator: pursang.sim.Simulator, keyboard: pursan
     }
 }
 
-priv fn obey(id: str, asked: Asked, keyboard: pursang.sim.Keyboard, mut input: pursang.sim.Input) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Stdio, std.sys.Clock } {
+priv fn obey(simulator: pursang.sim.Simulator, id: str, asked: Asked, keyboard: pursang.sim.Keyboard, mut input: pursang.sim.Input) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Stdio, std.sys.Clock } {
     match asked {
         .Touch { phase, x, y, edge } => input.touch(phase, x, y, edge)
         .Key { down, usage } => input.key(down, usage)
-        .Home => pursang.sim.go_home(id)
+        .Home => simulator.go_home(id)
         .Char { char, held: 0 } => input.type_text(id, std.text.from_scalar(char), keyboard)
         .Char { char, held } => {
             let keys: Vec<u32> = []

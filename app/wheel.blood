@@ -32,6 +32,9 @@ pub fn Wheel.scroll(mut w: Wheel, x: f32, y: f32, dx: f32, dy: f32, now: u64) {
     w.anchor = (inside(x), inside(y))
 }
 
+/// Whether it has moves left to play.
+pub fn Wheel.is_turning(w: Wheel) -> bool { w.turning }
+
 /// Ends the drag under way.
 pub fn Wheel.lift(mut w: Wheel) -> Vec<Move> {
     let moves: Vec<Move> = if w.at is .Some((x, y)) { [Move { phase: .Up, x, y }] } else { [] }

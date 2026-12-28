@@ -18,6 +18,9 @@ pub struct Shelf {
     loaded: bool = false
     refreshing: bool = false
     turn: u64 = 0
+    // What `mark_of` gave before the reading kept, empty when the next one must be done; and when it was.
+    mark: str = ""
+    read_at: u64 = 0
 }
 
 pub struct DeckState {
@@ -42,8 +45,16 @@ pub shareable service Deck {
     fn next_read() -> Option<Platform>
     /// Numbers a reading at its start.
     fn turn() -> u64
-    /// Keeps a reading, unless one that started later is already kept.
-    fn keep(platform: Platform, turn: u64, reading: Result<Vec<Device>, str>)
+    /// Keeps a reading, unless one that started later is already kept. `mark` and `now` date from its start.
+    fn keep(platform: Platform, turn: u64, mark: str, now: u64, reading: Result<Vec<Device>, str>)
+    /// Whether the last reading still holds, `mark` being the devices' present one.
+    fn is_current(platform: Platform, mark: str, now: u64) -> bool
+    /// The device as last known, or why there is none.
+    fn device(platform: Platform, id: str) -> Result<Device, str>
+    /// Shows a job's outcome, and drops the readings started before it.
+    fn settle(job: Job)
+    /// Makes the next reading a full one.
+    fn forget_mark(platform: Platform)
     fn read_done(platform: Platform)
     /// Asks `page` to open a device's screen.
     fn ask_page(page: str, move device: DeviceRef)
@@ -126,12 +137,14 @@ pub layer Deck.Memory: Deck {
         })
     }
 
-    fn keep(platform: Platform, turn: u64, reading: Result<Vec<Device>, str>) {
+    fn keep(platform: Platform, turn: u64, mark: str, now: u64, reading: Result<Vec<Device>, str>) {
         Shared.with_mutex(state, { mut s =>
             s.shelf(platform, { mut shelf =>
                 if turn > shelf.turn {
                     shelf.turn = turn
                     shelf.loaded = true
+                    shelf.mark = if reading.is_ok() { mark.clone() } else { "" }
+                    shelf.read_at = now
                     match reading {
                         .Ok(devices) => {
                             shelf.devices = devices.clone()
@@ -142,6 +155,57 @@ pub layer Deck.Memory: Deck {
                 }
             })
         })
+    }
+
+    fn is_current(platform: Platform, mark: str, now: u64) -> bool {
+        Shared.with_mutex(state, { mut s =>
+            let current = false
+            s.shelf(platform, { mut shelf => current = !mark.is_empty() && shelf.mark == mark && now - shelf.read_at < READING_LASTS_NS })
+            current
+        })
+    }
+
+    fn device(platform: Platform, id: str) -> Result<Device, str> {
+        Shared.with_mutex(state, { mut s =>
+            let found: Result<Device, str> = .Err("no such device")
+            s.shelf(platform, { mut shelf =>
+                found = match shelf.devices.find({ d => d.id == id }) {
+                    .Some(device) => .Ok(device.clone())
+                    .None => .Err(shelf.problem.clone() ?? "no such device")
+                }
+            })
+            found
+        })
+    }
+
+    fn settle(job: Job) {
+        Shared.with_mutex(state, { mut s =>
+            s.turns += 1
+            let turn = s.turns
+            s.shelf(job.platform, { mut shelf =>
+                shelf.turn = turn
+                shelf.mark = ""
+                for device in mut shelf.devices {
+                    if device.id != job.id { continue }
+                    // What was measured during a boot is far too low.
+                    if !(job.action is .Switch { .. }) { device.ram_bytes = .None }
+                    match job.action {
+                        .Start { mode, .. } | .Switch { mode, .. } | .Restart { mode, .. } => {
+                            device.running = true
+                            device.mode = .Some(mode)
+                        }
+                        .Stop => {
+                            device.running = false
+                            device.mode = .None
+                        }
+                    }
+                }
+            })
+        })
+    }
+
+    fn forget_mark(platform: Platform) {
+        Shared.with_mutex(state, { mut s => s.shelf(platform, { mut shelf => shelf.mark = "" }) })
     }
 
     fn read_done(platform: Platform) {
@@ -174,36 +238,51 @@ priv fn drop_jobs(move jobs: std.sync.Channel<Job>) { std.sync.Channel.release(m
 
 priv fn drop_reads(move reads: std.sync.Channel<Platform>) { std.sync.Channel.release(move reads) }
 
-pub fn refresh(platform: Platform, avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
+// A full reading takes a second of CPU, mostly to measure RAM.
+const READING_LASTS_NS: u64 = 30_000_000_000
+
+/// Reads the devices of `platform`, unless nothing changed since the last reading.
+pub fn refresh(platform: Platform, folders: Folders) needs { Deck, Tools, std.sys.Fs, std.sys.Clock } {
     let turn = Deck.turn()
-    let reading: Result<Vec<Device>, str> = try { .Ok(read_devices(platform, avd_dir)?) } catch {
+    let now = std.sys.Clock.now()
+    let mark = mark_of(platform, folders)
+    if Deck.is_current(platform, mark, now) { return }
+    let reading: Result<Vec<Device>, str> = try { .Ok(read_devices(platform, folders)?) } catch {
         ToolError { tool, message } => .Err("$tool: $message")
     }
-    Deck.keep(platform, turn, reading)
+    Deck.keep(platform, turn, mark, now, reading)
 }
 
-priv fn read_devices(platform: Platform, avd_dir: str) -> Vec<Device> needs { Tools, std.sys.Fs } fails { ToolError } {
+// Changes when a device starts, stops, comes or goes; empty when that cannot be told.
+priv fn mark_of(platform: Platform, folders: Folders) -> str needs { Tools, std.sys.Fs } {
     match platform {
-        .Ios => ios.list()?
-        .Android => android.list(android.read_avds(avd_dir))?
+        .Ios => ios.mark(folders.simulators)
+        .Android => android.mark(folders.avds)
     }
 }
 
-pub fn keep_reading(avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
+priv fn read_devices(platform: Platform, folders: Folders) -> Vec<Device> needs { Tools, std.sys.Fs } fails { ToolError } {
+    match platform {
+        .Ios => ios.list()?
+        .Android => android.list(android.read_avds(folders.avds))?
+    }
+}
+
+pub fn keep_reading(folders: Folders) needs { Deck, Tools, std.sys.Fs, std.sys.Clock } {
     while Deck.next_read() is .Some(platform) {
-        refresh(platform, avd_dir)
+        refresh(platform, folders)
         Deck.read_done(platform)
     }
 }
 
 /// Carries out one job on the device as it is when the job starts.
-pub fn run_job(job: Job, avd_dir: str, tools_dir: str) -> Option<str> needs { Tools, std.sys.Fs } {
+pub fn run_job(job: Job, folders: Folders, tools_dir: str) -> Option<str> needs { Deck, Tools, std.sys.Fs, std.sys.Clock } {
+    refresh(job.platform, folders)
+    let device = match Deck.device(job.platform, job.id) { .Ok(device) => device.clone(), .Err(why) => return .Some(why.clone()) }
     try {
-        let devices = read_devices(job.platform, avd_dir)?
-        let .Some(device) = devices.find({ d => d.id == job.id }) else { return .Some("no such device") }
-        let avd = android.read_avds(avd_dir).find({ a => a.name == job.id })
+        let avd: Option<android.Avd> = if job.platform is .Android { android.read_avds(folders.avds).find({ a => a.name == job.id }) } else { .None }
         let steps = plan(device, job.action, if avd is .Some(a) { a.ram_mb } else { 0 })?
-        if job.platform is .Android && avd is .Some(a) && job.action is .Start { mode, window } && resume.command(a, mode, window, tools_dir) is .Some(argv) {
+        if avd is .Some(a) && job.action is .Start { mode, window } && resume.command(a, mode, window, tools_dir) is .Some(argv) {
             // Otherwise the fresh boot below.
             if (try Tools.run(argv, ACTION_LIMIT_S)).is_ok() { return .None }
         }
@@ -217,11 +296,15 @@ pub fn run_job(job: Job, avd_dir: str, tools_dir: str) -> Option<str> needs { To
     }
 }
 
-pub fn work(avd_dir: str, tools_dir: str) needs { Deck, Tools, std.sys.Fs } {
+pub fn work(folders: Folders, tools_dir: str) needs { Deck, Tools, std.sys.Fs, std.sys.Clock } {
     while Deck.next_job() is .Some(job) {
-        let error = run_job(job, avd_dir, tools_dir)
-        // First, or the list would show the job done on a device in its old state.
-        refresh(job.platform, avd_dir)
+        let error = run_job(job, folders, tools_dir)
+        if error.is_none() { Deck.settle(job) } else {
+            // First, or the list would show the job done on a device in its old state.
+            Deck.forget_mark(job.platform)
+            refresh(job.platform, folders)
+        }
         Deck.finish(job.id, error)
+        Deck.want(job.platform)
     }
 }

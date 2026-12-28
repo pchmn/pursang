@@ -11,6 +11,14 @@ pub shareable service Tools {
     fn run(argv: Vec<str>, limit_s: u64) -> str fails { ToolError }
 }
 
+/// Where the devices keep their files.
+pub struct Folders { pub simulators: str, pub avds: str }
+
+pub fn folders() -> Folders needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    Folders { simulators: "$home/Library/Developer/CoreSimulator/Devices", avds: std.sys.Env.var("ANDROID_AVD_HOME") ?? "$home/.android/avd" }
+}
+
 pub const READ_LIMIT_S: u64 = 20
 // A first boot on a busy machine takes minutes.
 pub const ACTION_LIMIT_S: u64 = 600

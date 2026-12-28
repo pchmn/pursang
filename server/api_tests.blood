@@ -11,10 +11,12 @@ layer FakeTools: pursang.Tools {
     }
 }
 
+priv fn folders() -> pursang.Folders { pursang.Folders { simulators: "/sims", avds: "/avd" } }
+
 const AUTH: str = "Authorization: Bearer secret\r\n"
 
 test "a request without the right token is refused, even on an unknown path" {
-    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         provide { pursang.server.Api.App("secret", "/web", 1234) } {
             assert http.call(.Get, "/api/devices").status == 401
             assert http.call(.Get, "/nothing").status == 401
@@ -25,7 +27,7 @@ test "a request without the right token is refused, even on an unknown path" {
 }
 
 test "the page needs no token, and no other file is served" {
-    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         provide { pursang.server.Api.App("secret", "/web", 1234) } {
             std.sys.Fs.make_dir_all("/web")?
             std.sys.write_text("/web/index.html", "<p>hello</p>")?
@@ -40,14 +42,14 @@ test "the page needs no token, and no other file is served" {
 }
 
 test "an action marks the device busy, refuses a second one, then clears" {
-    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         provide { pursang.server.Api.App("secret", "/web", 1234) } {
-            pursang.refresh(.Ios, "/avd")
+            pursang.refresh(.Ios, folders())
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 202
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 409
             assert body(http.call(.Get, "/api/devices", AUTH)).contains("\"busy\":\"stopping\"")
             let .Some(job) = pursang.Deck.next_job() else { return }
-            pursang.Deck.finish(job.id, pursang.run_job(job, "/avd", ""))
+            pursang.Deck.finish(job.id, pursang.run_job(job, folders(), ""))
             let after = body(http.call(.Get, "/api/devices", AUTH))
             assert !after.contains("stopping")
             assert after.contains("\"error\":null") || !after.contains("\"error\"")
@@ -56,7 +58,7 @@ test "an action marks the device busy, refuses a second one, then clears" {
 }
 
 test "a start needs a known mode and platform" {
-    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         provide { pursang.server.Api.App("secret", "/web", 1234) } {
             assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{}").status == 422
             assert http.call(.Post, "/api/devices/windows/A/stop", AUTH).status == 404
@@ -66,7 +68,7 @@ test "a start needs a known mode and platform" {
 }
 
 test "a screen asked of a page is given to that page, once" {
-    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         provide { pursang.server.Api.App("secret", "/web", 1234) } {
             assert http.call(.Post, "/api/pages/P/screens", AUTH, "{\"platform\":\"ios\",\"id\":\"A\"}").status == 202
             assert body(http.call(.Post, "/api/pages/Q/screens/take", AUTH)) == "[]"
@@ -77,16 +79,49 @@ test "a screen asked of a page is given to that page, once" {
 }
 
 test "a missing tool hides its platform, not the other one" {
-    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         std.sys.Fs.make_dir_all("/avd/P.avd")?
         std.sys.write_text("/avd/P.ini", "path=/avd/P.avd\ntarget=android-37\n")?
         std.sys.write_text("/avd/P.avd/config.ini", "hw.ramSize=2048\n")?
         assert pursang.Deck.listing().loading
-        pursang.refresh(.Ios, "/avd")
-        pursang.refresh(.Android, "/avd")
+        pursang.refresh(.Ios, folders())
+        pursang.refresh(.Android, folders())
         let listing = pursang.Deck.listing()
         assert !listing.loading && listing.devices.len() == 1
         assert listing.problems == ["ps: not installed, or not on PATH"]
+    }
+}
+
+priv fn simulator() -> pursang.Device {
+    pursang.Device { id: "A", platform: .Ios, name: "iPhone", os: "iOS 26.2", running: true, mode: .Some(.Light), ram_bytes: .Some(5), busy: .None, error: .None }
+}
+
+test "a reading holds until a simulator's file changes, or 30 s" {
+    provide { std.sys.MemFs, FakeTools, pursang.Deck.Memory } {
+        std.sys.Fs.make_dir_all("/sims/A")?
+        std.sys.write_text("/sims/A/device.plist", "")?
+        std.sys.Fs.set_times("/sims/A/device.plist", at(1), at(1))?
+        let before = pursang.ios.mark("/sims")
+        pursang.Deck.keep(.Ios, pursang.Deck.turn(), before, 0, .Ok([simulator()]))
+        assert pursang.Deck.is_current(.Ios, before, 29_000_000_000)
+        assert !pursang.Deck.is_current(.Ios, before, 31_000_000_000)
+        std.sys.Fs.set_times("/sims/A/device.plist", at(2), at(2))?
+        assert !pursang.Deck.is_current(.Ios, pursang.ios.mark("/sims"), 0)
+        assert !pursang.Deck.is_current(.Ios, "", 0)
+    }
+}
+
+priv fn at(ns: i64) -> std.sys.FileTime { std.sys.FileTime.At(std.time.Timestamp { ns }) }
+
+test "a job's outcome shows at once, and an earlier reading does not undo it" {
+    provide { pursang.Deck.Memory } {
+        pursang.Deck.keep(.Ios, pursang.Deck.turn(), "m", 0, .Ok([simulator()]))
+        let slow = pursang.Deck.turn()
+        pursang.Deck.settle(pursang.Job { platform: .Ios, id: "A", action: .Stop })
+        pursang.Deck.keep(.Ios, slow, "m", 0, .Ok([simulator()]))
+        let listing = pursang.Deck.listing()
+        assert !listing.devices[0].running && listing.devices[0].mode.is_none()
+        assert !pursang.Deck.is_current(.Ios, "m", 0)
     }
 }
 
@@ -94,8 +129,8 @@ test "a slow reading does not replace one that started later" {
     provide { pursang.Deck.Memory } {
         let slow = pursang.Deck.turn()
         let quick = pursang.Deck.turn()
-        pursang.Deck.keep(.Ios, quick, .Err("quick"))
-        pursang.Deck.keep(.Ios, slow, .Err("slow"))
+        pursang.Deck.keep(.Ios, quick, "", 0, .Err("quick"))
+        pursang.Deck.keep(.Ios, slow, "", 0, .Err("slow"))
         assert pursang.Deck.listing().problems == ["quick"]
     }
 }
@@ -109,11 +144,11 @@ test "a job still queued when the server stops does not start" {
 }
 
 test "a job reports why it failed" {
-    provide { std.sys.MemFs, FakeTools } {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         let start = pursang.Action.Start { mode: .Light, window: false }
-        assert pursang.run_job(pursang.Job { platform: .Ios, id: "A", action: start }, "/avd", "") == .Some("already running")
-        assert pursang.run_job(pursang.Job { platform: .Ios, id: "Z", action: .Stop }, "/avd", "") == .Some("no such device")
-        assert pursang.run_job(pursang.Job { platform: .Ios, id: "A", action: .Stop }, "/avd", "") == .None
+        assert pursang.run_job(pursang.Job { platform: .Ios, id: "A", action: start }, folders(), "") == .Some("already running")
+        assert pursang.run_job(pursang.Job { platform: .Ios, id: "Z", action: .Stop }, folders(), "") == .Some("no such device")
+        assert pursang.run_job(pursang.Job { platform: .Ios, id: "A", action: .Stop }, folders(), "") == .None
     }
 }
 

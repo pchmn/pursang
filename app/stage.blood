@@ -85,6 +85,9 @@ pub fn drop_news(news: News) needs { pursang.sim.Apple } {
 
 /// Holds the screens asked for on `platform`, one at a time, until the stage closes.
 pub fn hold_screens(platform: pursang.Platform, tools_dir: str) needs { Stage, pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    if platform is .Ios {
+        if (try pursang.Tools.run(["xcode-select", "-p"], pursang.READ_LIMIT_S)) is .Ok(dir) { pursang.sim.prepare(dir.trim()) }
+    }
     let next = Stage.next(platform)
     while move next is .Some(ask) {
         next = match move ask {

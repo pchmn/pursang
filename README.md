@@ -72,6 +72,8 @@ Every request to the API needs `Authorization: Bearer <token>`.
 | `POST /api/pages/{page}/screens` | `{"platform": "ios"\|"android", "id"}` |
 | `POST /api/pages/{page}/screens/take` | |
 
+The list follows a device that starts or stops at once, and its RAM every 30 s.
+
 An action answers `202` at once, or `409` while another runs on the device. Follow it in the list: `busy` says what is under way, `error` how the last one failed. `window` opens the tool's own window; without it the device runs headless.
 
 The page opened with `&page=<name>` in its address opens the screens posted to `/api/pages/<name>/screens`, which it takes at each reading.

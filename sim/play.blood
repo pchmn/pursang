@@ -62,7 +62,16 @@ pub fn Input.paste_clipboard(mut i: Input, id: str) needs { Apple, Kit, pursang.
 }
 
 /// Xcode 26 drops the home button's own message.
-pub fn go_home(id: str) needs { pursang.Tools, std.sys.Stdio } {
+pub fn Simulator.go_home(s: Simulator, id: str) needs { Apple, pursang.Tools, std.sys.Stdio } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    if responds(s.device, c"launchApplicationWithID:options:error:") {
+        let options = ask(Apple.class(c"NSDictionary"), c"dictionary")
+        let answer = Apple.send_3(s.device, Apple.selector(c"launchApplicationWithID:options:error:"), string(c"com.apple.springboard"), options, 0)
+        // A pid, in the low half; 0 or less for a failure.
+        let pid = answer & 0xffffffff
+        if pid != 0 && pid < 0x80000000 { return }
+    }
     run(["xcrun", "simctl", "launch", id.clone(), "com.apple.springboard"])
 }
 

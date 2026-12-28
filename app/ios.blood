@@ -2,7 +2,7 @@
 namespace pursang.app.ios
 
 const TURN_NS: u64 = 8_000_000
-const TURNS_PER_CHECK: u64 = 125
+const CHECK_NS: u64 = 1_000_000_000
 const OPEN_TRIES: u64 = 50
 const SHIFT: u32 = 0xe1
 const OPTION: u32 = 0xe2
@@ -38,9 +38,9 @@ priv fn play(turn: u64, id: str, keyboard: pursang.sim.Keyboard) -> Option<pursa
     show(turn, screen.surface)
     let wheel = pursang.app.wheel.Wheel { anchor: (0.5, 0.5), left: (0.0, 0.0) }
     let edge: u32 = 0
-    let turns: u64 = 0
+    let checked_at = std.sys.Clock.now()
     loop {
-        let ask = pursang.app.Stage.next_within(.Ios, TURN_NS)
+        let ask = pursang.app.Stage.next_within(.Ios, if wheel.is_turning() { TURN_NS } else { CHECK_NS })
         match move ask {
             .Some(.Input { input: .Touch { phase, x, y }, .. }) => {
                 if phase is .Down {
@@ -52,13 +52,14 @@ priv fn play(turn: u64, id: str, keyboard: pursang.sim.Keyboard) -> Option<pursa
             .Some(.Input { input: .Scroll { x, y, dx, dy }, .. }) => wheel.scroll(x, y, dx, dy, std.sys.Clock.now())
             .Some(.Input { input: .Key { key, mods }, .. }) => press_key(id, key, mods, keyboard, mut input)
             .Some(.Input { input: .Text { text }, .. }) => input.type_text(id, text, keyboard)
-            .Some(.Press { .. }) => pursang.sim.go_home(id)
+            .Some(.Press { .. }) => simulator.go_home(id)
             .Some(other) => return .Some(move other)
             .None => if pursang.app.Stage.closed() { return .None }
         }
-        play_wheel(wheel.step(std.sys.Clock.now()), mut input)
-        turns += 1
-        if turns % TURNS_PER_CHECK == 0 {
+        let now = std.sys.Clock.now()
+        play_wheel(wheel.step(now), mut input)
+        if now - checked_at >= CHECK_NS {
+            checked_at = now
             if !simulator.booted() { fail pursang.sim.SimError { why: "The simulator stopped." } }
             if screen.refresh() { show(turn, screen.surface) }
         }

@@ -25,11 +25,11 @@ pub struct Open {
     bound: bool = false
 }
 
-/// Asks for the screen the interface shows, passes the user's gestures on, and takes the news. Answers whether to draw again.
-pub fn Open.follow(mut o: Open, mut s: pursang.view.State, now: u64) -> bool needs { Stage, pursang.sim.Apple } {
+/// Asks for the screen the interface shows, unless the user is `away`, passes the user's gestures on, and takes the news. Answers whether to draw again.
+pub fn Open.follow(mut o: Open, mut s: pursang.view.State, now: u64, away: bool) -> bool needs { Stage, pursang.sim.Apple } {
     let shown = s.shown == o.platform
     if shown { o.left_at = .None } else if o.left_at.is_none() { o.left_at = .Some(now) }
-    let kept = shown || o.platform is .Android && now - (o.left_at ?? now) < LEFT_SCREEN_NS
+    let kept = !away && (shown || o.platform is .Android && now - (o.left_at ?? now) < LEFT_SCREEN_NS)
     let wanted: Option<pursang.view.Screen> = if kept { s.live_screen_of(o.platform) } else { .None }
     // Only a screen that was shown stays open.
     if !same(wanted, o.screen) && (shown || o.screen.is_some()) {
