@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>simdeck</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111113 }
+  #surface { height: 100%; overflow: hidden; user-select: none; outline: none }
+  #error { color: #fb9890; font: 13px system-ui; padding: 16px; margin: 0 }
+  @media (prefers-color-scheme: light) { html, body { background: #fff } #error { color: #8e3e3a } }
+</style>
+<p id="error" role="alert" hidden></p>
+<div id="surface" data-capture-scroll="true" role="group" aria-label="Devices">
+  <canvas id="back"></canvas>
+  <canvas id="labels"></canvas>
+  <div id="access"></div>
+</div>
+<script type="module" src="page.js"></script>
+</html>

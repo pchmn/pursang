@@ -1,0 +1,99 @@
+import type { ServerContext } from "@ivin/plugin-api/server"
+import { spawn, type ChildProcess } from "node:child_process"
+import type { DeckState } from "./rules/deckState.ts"
+import { pageUrl } from "./rules/pageUrl.ts"
+
+const READY_TIMEOUT_MS = 10_000
+const STOP_DELAY_MS = 30_000
+
+// The server would outlive a killed ivin: this stops it when the pipe ivin holds on its stdin closes.
+const STOP_WITH_IVIN = `exec 3<&0; (cat <&3 >/dev/null 2>&1; kill $$ 2>/dev/null) >/dev/null 2>&1 & exec "$0"`
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+const whenReady = (child: ChildProcess) =>
+  new Promise<string>((resolve, reject) => {
+    let output = ""
+    let errors = ""
+    const timer = setTimeout(() => reject(new Error("The simdeck server did not start within 10 s.")), READY_TIMEOUT_MS)
+    child.stdout.on("data", (chunk) => {
+      output += chunk.toString()
+      const url = pageUrl(output)
+      if (url === null) return
+      clearTimeout(timer)
+      resolve(url)
+    })
+    child.stderr.on("data", (chunk) => {
+      errors = (errors + chunk.toString()).slice(-600)
+    })
+    child.on("error", reject)
+    child.on("exit", (code) => {
+      clearTimeout(timer)
+      reject(new Error(`The simdeck server stopped (exit code ${code}). ${errors.trim()}`))
+    })
+  })
+
+export const makeDeck = (ctx: ServerContext) => {
+  let state: DeckState | null = null
+  let child: ChildProcess | null = null
+  let stopTimer: ReturnType<typeof setTimeout> | undefined
+  // Changes at each stop, so a start still under way knows it was stopped.
+  let run = 0
+
+  const stop = () => {
+    clearTimeout(stopTimer)
+    run += 1
+    child?.kill("SIGTERM")
+    child = null
+    state = null
+  }
+
+  const start = async () => {
+    const thisRun = run
+    const folder = await ctx.settings.get("folder")
+    if (typeof folder !== "string" || folder === "") {
+      throw new Error("Set the folder simdeck was built in: ivin settings set simdeck.folder <path>/dist")
+    }
+    // ctx.exec sees the login shell's PATH, which this process does not have.
+    const { stdout } = await ctx.exec("node", ["-p", "process.env.PATH"])
+    if (run !== thisRun) return
+    const started = spawn("/bin/sh", ["-c", STOP_WITH_IVIN, `${folder}/simdeck-server`], {
+      env: { ...process.env, PATH: stdout.trim(), SIMDECK_WEB: `${folder}/web` },
+    })
+    child = started
+    const url = await whenReady(started)
+    if (run !== thisRun) return
+    state = { state: "ready", url }
+    started.on("exit", () => {
+      if (child === started) stop()
+    })
+  }
+
+  ctx.signal.addEventListener("abort", stop)
+
+  return {
+    open: (): DeckState => {
+      clearTimeout(stopTimer)
+      const current = state
+      if (current !== null) {
+        // Reported once: the next call starts over.
+        if (current.state === "failed") state = null
+        return current
+      }
+      state = { state: "starting" }
+      const thisRun = run
+      start().catch((error: unknown) => {
+        if (run !== thisRun) return
+        stop()
+        console.error(error)
+        state = { state: "failed", message: messageOf(error) }
+      })
+      return { state: "starting" }
+    },
+    // Delayed, so closing a view and opening it again keeps the server.
+    release: () => {
+      clearTimeout(stopTimer)
+      stopTimer = setTimeout(stop, STOP_DELAY_MS)
+    },
+  }
+}

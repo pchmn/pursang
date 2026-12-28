@@ -1,0 +1,36 @@
+{
+  "name": "ivin-plugin-simdeck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "@ivin/plugin-api": "^0"
+  },
+  "ivin": {
+    "id": "simdeck",
+    "name": "simdeck",
+    "description": "Starts, stops and slims iOS simulators and Android emulators beside the chat.",
+    "icon": "app-window",
+    "server": "src/server.ts",
+    "ui": "src/ui.tsx",
+    "settings": {
+      "folder": {
+        "type": "string",
+        "default": "",
+        "title": "Build folder",
+        "description": "Absolute path of the dist folder that simdeck's build.sh writes."
+      }
+    },
+    "views": {
+      "devices": {
+        "title": "simdeck",
+        "icon": "app-window",
+        "placements": ["subView", "dialog"],
+        "defaultPlacement": "subView"
+      }
+    },
+    "permissions": {
+      "exec": ["node"]
+    }
+  }
+}

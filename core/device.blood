@@ -29,3 +29,12 @@ pub struct Device {
     pub busy: Option<str>
     pub error: Option<str>
 }
+
+@derive(Eq, Show, std.Json)
+pub struct Listing {
+    pub devices: Vec<Device>
+    // One line per platform whose tool could not answer; its devices are then the last known ones.
+    pub problems: Vec<str>
+    // True until both platforms were read once.
+    pub loading: bool
+}

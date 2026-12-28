@@ -1,24 +1,24 @@
-namespace simdeck
+namespace simdeck.server
 
 pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
-    provide { std.sys.Host, std.tasks.PoolTasks, Tools.Live, Deck.Memory } {
+    provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory } {
         let token = std.sys.Env.var("SIMDECK_TOKEN") ?? new_token()?
         let port = std.num.parse_u64(std.sys.Env.var("SIMDECK_PORT") ?? "0") ?? 0
-        let avd_dir = android.avd_dir()
+        let avd_dir = simdeck.android.avd_dir()
         let listener = http.listen(port.to_u16())?
         defer { std.sys.Net.close(move listener) ?? () }
         let signals = std.sys.Signals.open([.Int, .Term])?
         defer signals.close() ?? ()
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
-        provide { Api.App(token.clone()) } {
+        provide { Api.App(token.clone(), std.sys.Env.var("SIMDECK_WEB") ?? "") } {
             scope {
-                let a = fork { work(avd_dir) }
-                let b = fork { work(avd_dir) }
-                let c = fork { work(avd_dir) }
-                let d = fork { keep_reading(avd_dir) }
-                let e = fork { keep_reading(avd_dir) }
-                Deck.want(.Ios)
-                Deck.want(.Android)
+                let a = fork { simdeck.work(avd_dir) }
+                let b = fork { simdeck.work(avd_dir) }
+                let c = fork { simdeck.work(avd_dir) }
+                let d = fork { simdeck.keep_reading(avd_dir) }
+                let e = fork { simdeck.keep_reading(avd_dir) }
+                simdeck.Deck.want(.Ios)
+                simdeck.Deck.want(.Android)
                 let failure = try {
                     http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
                     ""
@@ -27,7 +27,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                     e => "simdeck: $e"
                 }
                 // Before any failure leaves the scope, which would wait for the workers for ever.
-                Deck.close()
+                simdeck.Deck.close()
                 std.tasks.Task.join_ok(move a)
                 std.tasks.Task.join_ok(move b)
                 std.tasks.Task.join_ok(move c)

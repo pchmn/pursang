@@ -1,5 +1,6 @@
 namespace simdeck
 
+@derive(Eq, Show)
 pub struct Job {
     pub platform: Platform
     pub id: str
@@ -9,15 +10,6 @@ pub struct Job {
 pub struct Progress {
     busy: Option<str>
     error: Option<str>
-}
-
-@derive(std.Json)
-pub struct Listing {
-    pub devices: Vec<Device>
-    // One line per platform whose tool could not answer; its devices are then the last known ones.
-    pub problems: Vec<str>
-    // True until both platforms were read once.
-    pub loading: bool
 }
 
 pub struct Shelf {
