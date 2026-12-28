@@ -1,0 +1,31 @@
+namespace simdeck
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Platform {
+    @std.Json(rename: "ios")
+    Ios
+    @std.Json(rename: "android")
+    Android
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Mode {
+    @std.Json(rename: "light")
+    Light
+    @std.Json(rename: "full")
+    Full
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Device {
+    pub id: str
+    pub platform: Platform
+    pub name: str
+    pub os: str
+    pub running: bool
+    // None when the device is off: neither tool can read it then.
+    pub mode: Option<Mode>
+    pub ram_bytes: Option<u64>
+    pub busy: Option<str>
+    pub error: Option<str>
+}

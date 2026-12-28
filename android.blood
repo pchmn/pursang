@@ -1,0 +1,99 @@
+namespace simdeck.android
+
+pub struct Avd {
+    pub name: str
+    pub title: str
+    pub target: str
+    pub ram_mb: u64
+}
+
+pub struct Emulator {
+    pub avd: str
+    pub pid: str
+    pub low_ram: bool
+}
+
+pub fn list(avds: Vec<Avd>) -> Vec<simdeck.Device> needs { simdeck.Tools } fails { simdeck.ToolError } {
+    if avds.is_empty() { return [] }
+    let emulators = parse_ps(simdeck.Tools.run(["ps", "-axo", "pid=,args="], simdeck.READ_LIMIT_S)?)
+    let devices: Vec<simdeck.Device> = []
+    for avd in avds {
+        let emulator = emulators.find({ e => e.avd == avd.name })
+        let ram: Option<u64> = if emulator is .Some(e) { footprint(e.pid) } else { .None }
+        devices.push(to_device(avd, emulator, ram))
+    }
+    devices
+}
+
+pub fn to_device(avd: Avd, emulator: Option<Emulator>, ram_bytes: Option<u64>) -> simdeck.Device {
+    let mode: Option<simdeck.Mode> = if emulator is .Some(e) { .Some(if e.low_ram { .Light } else { .Full }) } else { .None }
+    simdeck.Device {
+        id: avd.name.clone()
+        platform: .Android
+        name: avd.title.clone()
+        os: avd.target.clone()
+        running: emulator.is_some()
+        mode
+        ram_bytes
+        busy: .None
+        error: .None
+    }
+}
+
+pub fn avd_dir() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    std.sys.Env.var("ANDROID_AVD_HOME") ?? "$home/.android/avd"
+}
+
+pub fn read_avds(dir: str) -> Vec<Avd> needs { std.sys.Fs } {
+    let avds: Vec<Avd> = []
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        if !entry.name.ends_with(".ini") { continue }
+        let name = std.text.strip_suffix(entry.name, ".ini") ?? ""
+        let ini = std.sys.Fs.read_text("$dir/${entry.name}") ?? ""
+        let folder = ini_value(ini, "path") ?? "$dir/$name.avd"
+        let config = std.sys.Fs.read_text("$folder/config.ini") ?? ""
+        avds.push(Avd {
+            title: name.replace("_", " ")
+            target: ini_value(ini, "target") ?? "Android"
+            ram_mb: std.num.parse_u64(ini_value(config, "hw.ramSize") ?? "") ?? 0
+            name
+        })
+    }
+    avds
+}
+
+pub fn ini_value(ini: str, key: str) -> Option<str> {
+    for line in ini.lines() {
+        let pair = std.text.splitn(line, "=", 2)
+        if pair.len() == 2 && pair[0].trim() == key { return .Some(pair[1].trim()) }
+    }
+    .None
+}
+
+pub fn parse_ps(text: str) -> Vec<Emulator> {
+    let found: Vec<Emulator> = []
+    for line in text.lines() {
+        let words = std.text.split_whitespace(line)
+        if words.len() < 3 || !words[1].contains("/qemu-system-") { continue }
+        for i in 2..words.len() {
+            let avd = if words[i] == "-avd" && i + 1 < words.len() { words[i + 1].clone() } else if words[i].starts_with("@") { words[i][1..].clone() } else { continue }
+            found.push(Emulator { avd, pid: words[0].clone(), low_ram: words.contains("-lowram") })
+            break
+        }
+    }
+    found
+}
+
+// Not the RSS `ps` prints: it counts shared pages once per process and misses compressed ones.
+priv fn footprint(pid: str) -> Option<u64> needs { simdeck.Tools } {
+    parse_footprint(simdeck.Tools.run(["footprint", "--format", "bytes", "-p", pid.clone()], simdeck.READ_LIMIT_S) ?? "")
+}
+
+pub fn parse_footprint(text: str) -> Option<u64> {
+    let parts = std.text.splitn(text, "Footprint: ", 2)
+    if parts.len() < 2 { return .None }
+    let words = std.text.split_whitespace(parts[1])
+    if words.is_empty() { return .None }
+    (try std.num.parse_u64(words[0])).ok()
+}

@@ -1,0 +1,62 @@
+namespace simdeck.tests
+
+priv fn ios_device(os: str, running: bool) -> simdeck.Device {
+    simdeck.Device { id: "U", platform: .Ios, name: "iPhone", os: os.clone(), running, mode: .None, ram_bytes: .None, busy: .None, error: .None }
+}
+
+priv fn commands(steps: Vec<Vec<str>>) -> str {
+    let lines: Vec<str> = []
+    for s in steps { lines.push(std.text.join(s, " ")) }
+    std.text.join(lines, "; ")
+}
+
+test "simslim's list gives the state, mode and RAM" {
+    let json = r#"[{"udid":"A","name":"Slim iPhone 17","state":"Booted","platform":"iOS","osVersion":"26.2","set":"default","managedDisabled":172,"managedTotal":173,"memory":{"processes":66,"bytes":1132003328,"cpu":0.7}},{"udid":"B","name":"iPad mini","state":"Shutdown","platform":"iOS","osVersion":"18.1","set":"default","managedTotal":173}]"#
+    let d = simdeck.ios.parse(json)?
+    assert d.len() == 2
+    assert d[0].running && d[0].mode == .Some(.Light) && d[0].ram_bytes == .Some(1132003328)
+    assert d[0].os == "iOS 26.2"
+    assert !d[1].running && d[1].mode == .None && d[1].ram_bytes == .None
+}
+
+test "ps finds emulators by their AVD, not other programs that mention one" {
+    let ps = "84681 /sdk/qemu/darwin-aarch64/qemu-system-aarch64-headless -avd Slim_Pixel_9a -memory 2048 -lowram -port 5554\n 90 /sdk/qemu/darwin-aarch64/qemu-system-aarch64 @Pixel_9a\n 91 grep -avd Other\n"
+    let e = simdeck.android.parse_ps(ps)
+    assert e.len() == 2
+    assert e[0].avd == "Slim_Pixel_9a" && e[0].low_ram && e[0].pid == "84681"
+    assert e[1].avd == "Pixel_9a" && !e[1].low_ram
+}
+
+test "footprint's total is read in bytes" {
+    let text = "====\nqemu-system-aarch64-headless [84681]: 64-bit    Footprint: 1732816320 B (16384 bytes per page)\n===="
+    assert simdeck.android.parse_footprint(text) == .Some(1732816320)
+    assert simdeck.android.parse_footprint("no such process") == .None
+}
+
+test "a simulator keeps its mode from iOS 18.5" {
+    assert !simdeck.ios.keeps_mode("iOS 18.1")
+    assert simdeck.ios.keeps_mode("iOS 18.5")
+    assert simdeck.ios.keeps_mode("iOS 26.2")
+    assert simdeck.ios.keeps_mode("watchOS 11.5")
+}
+
+test "a light start slims before the boot, or after it on an old iOS" {
+    let start = simdeck.Action.Start { mode: .Light, window: false }
+    assert commands(simdeck.plan(ios_device("iOS 26.2", false), start, 0)?) == "simslim on U --no-boot; simslim boot U"
+    assert commands(simdeck.plan(ios_device("iOS 18.1", false), start, 0)?) == "simslim boot U; simslim on U --no-reboot"
+}
+
+test "an AVD keeps a small RAM size and takes avdslim's when it is large" {
+    let avd = simdeck.android.Avd { name: "P", title: "P", target: "android-37.2", ram_mb: 2048 }
+    let device = simdeck.android.to_device(avd, .None, .None)
+    let light = simdeck.Action.Start { mode: .Light, window: true }
+    assert commands(simdeck.plan(device, light, 2048)?) == "avdslim start P --ram=2048"
+    assert commands(simdeck.plan(device, light, 4096)?) == "avdslim start P"
+    let full = simdeck.Action.Start { mode: .Full, window: false }
+    assert commands(simdeck.plan(device, full, 4096)?) == "avdslim start P --headless --no-lowram --cold --ram=4096; avdslim off P"
+}
+
+test "an action that does not fit the device's state is refused" {
+    let refused = try { let _ = simdeck.plan(ios_device("iOS 26.2", false), .Stop, 0)?; "" } catch { simdeck.Refused { why } => why }
+    assert refused == "already stopped"
+}

@@ -1,0 +1,209 @@
+namespace simdeck
+
+pub struct Job {
+    pub platform: Platform
+    pub id: str
+    pub action: Action
+}
+
+pub struct Progress {
+    busy: Option<str>
+    error: Option<str>
+}
+
+@derive(std.Json)
+pub struct Listing {
+    pub devices: Vec<Device>
+    // One line per platform whose tool could not answer; its devices are then the last known ones.
+    pub problems: Vec<str>
+    // True until both platforms were read once.
+    pub loading: bool
+}
+
+pub struct Shelf {
+    devices: Vec<Device> = []
+    problem: Option<str> = .None
+    loaded: bool = false
+    refreshing: bool = false
+    turn: u64 = 0
+}
+
+pub struct DeckState {
+    progress: Map<str, Progress>
+    ios: Shelf
+    android: Shelf
+    turns: u64
+}
+
+/// What the server and its workers share: the last known devices and the jobs under way.
+pub shareable service Deck {
+    /// Queues `job` and marks its device busy, or answers false when one already runs on it.
+    fn submit(move job: Job) -> bool
+    /// Waits for the next job; None once the deck is closed.
+    fn next_job() -> Option<Job>
+    fn finish(id: str, error: Option<str>)
+    fn listing() -> Listing
+    /// Asks for a new reading of `platform`, unless one is already waiting or under way.
+    fn want(platform: Platform)
+    /// Waits for the next platform to read; None once the deck is closed.
+    fn next_read() -> Option<Platform>
+    /// Numbers a reading at its start.
+    fn turn() -> u64
+    /// Keeps a reading, unless one that started later is already kept.
+    fn keep(platform: Platform, turn: u64, reading: Result<Vec<Device>, str>)
+    fn read_done(platform: Platform)
+    fn close()
+}
+
+priv fn DeckState.shelf(mut s: DeckState, platform: Platform, change: |mut Shelf| -> ()) {
+    match platform {
+        .Ios => change(mut s.ios)
+        .Android => change(mut s.android)
+    }
+}
+
+pub layer Deck.Memory: Deck {
+    let state: Shared<Mutex<DeckState>> = Shared.new_mutex<DeckState>(DeckState { progress: Map.new(), ios: Shelf {}, android: Shelf {}, turns: 0 })
+    let jobs: std.sync.Channel<Job> = std.sync.Channel.new<Job>(0)
+    defer drop_jobs(move jobs)
+    let reads: std.sync.Channel<Platform> = std.sync.Channel.new<Platform>(0)
+    defer drop_reads(move reads)
+
+    fn submit(move job: Job) -> bool {
+        let id = job.id.clone()
+        let busy = job.action.label()
+        let free = Shared.with_mutex(state, { mut s =>
+            if s.progress.lookup(id) is .Some(p) && p.busy.is_some() { false } else {
+                s.progress.insert(id.clone(), Progress { busy: .Some(busy.clone()), error: .None })
+                true
+            }
+        })
+        free && jobs.try_send(move job).is_ok()
+    }
+
+    fn next_job() -> Option<Job> {
+        let job = (try jobs.recv()).ok()
+        // A job still queued when the server stops must not start.
+        if jobs.is_closed() { .None } else { job }
+    }
+
+    fn finish(id: str, error: Option<str>) {
+        Shared.with_mutex(state, { mut s => s.progress.insert(id.clone(), Progress { busy: .None, error: error.clone() }) })
+    }
+
+    fn listing() -> Listing {
+        Shared.with_mutex(state, { mut s =>
+            let devices = s.ios.devices.clone()
+            devices.append_cloned(s.android.devices)
+            for device in mut devices {
+                if s.progress.lookup(device.id) is .Some(p) {
+                    device.busy = p.busy.clone()
+                    device.error = p.error.clone()
+                }
+            }
+            let problems: Vec<str> = []
+            if s.ios.problem is .Some(p) { problems.push(p.clone()) }
+            if s.android.problem is .Some(p) { problems.push(p.clone()) }
+            Listing { devices, problems, loading: !s.ios.loaded || !s.android.loaded }
+        })
+    }
+
+    fn want(platform: Platform) {
+        let idle = Shared.with_mutex(state, { mut s =>
+            let was_idle = false
+            s.shelf(platform, { mut shelf =>
+                was_idle = !shelf.refreshing
+                shelf.refreshing = true
+            })
+            was_idle
+        })
+        if idle { let _ = reads.try_send(platform) }
+    }
+
+    fn next_read() -> Option<Platform> { (try reads.recv()).ok() }
+
+    fn turn() -> u64 {
+        Shared.with_mutex(state, { mut s =>
+            s.turns += 1
+            s.turns
+        })
+    }
+
+    fn keep(platform: Platform, turn: u64, reading: Result<Vec<Device>, str>) {
+        Shared.with_mutex(state, { mut s =>
+            s.shelf(platform, { mut shelf =>
+                if turn > shelf.turn {
+                    shelf.turn = turn
+                    shelf.loaded = true
+                    match reading {
+                        .Ok(devices) => {
+                            shelf.devices = devices.clone()
+                            shelf.problem = .None
+                        }
+                        .Err(why) => shelf.problem = .Some(why.clone())
+                    }
+                }
+            })
+        })
+    }
+
+    fn read_done(platform: Platform) {
+        Shared.with_mutex(state, { mut s => s.shelf(platform, { mut shelf => shelf.refreshing = false }) })
+    }
+
+    fn close() {
+        std.sync.Channel.close(jobs)
+        std.sync.Channel.close(reads)
+    }
+}
+
+priv fn drop_jobs(move jobs: std.sync.Channel<Job>) { std.sync.Channel.release(move jobs) }
+
+priv fn drop_reads(move reads: std.sync.Channel<Platform>) { std.sync.Channel.release(move reads) }
+
+pub fn refresh(platform: Platform, avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
+    let turn = Deck.turn()
+    let reading: Result<Vec<Device>, str> = try { .Ok(read_devices(platform, avd_dir)?) } catch {
+        ToolError { tool, message } => .Err("$tool: $message")
+    }
+    Deck.keep(platform, turn, reading)
+}
+
+priv fn read_devices(platform: Platform, avd_dir: str) -> Vec<Device> needs { Tools, std.sys.Fs } fails { ToolError } {
+    match platform {
+        .Ios => ios.list()?
+        .Android => android.list(android.read_avds(avd_dir))?
+    }
+}
+
+pub fn keep_reading(avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
+    while Deck.next_read() is .Some(platform) {
+        refresh(platform, avd_dir)
+        Deck.read_done(platform)
+    }
+}
+
+/// Carries out one job on the device as it is when the job starts.
+pub fn run_job(job: Job, avd_dir: str) -> Option<str> needs { Tools, std.sys.Fs } {
+    try {
+        let devices = read_devices(job.platform, avd_dir)?
+        let .Some(device) = devices.find({ d => d.id == job.id }) else { return .Some("no such device") }
+        let ram_mb = if android.read_avds(avd_dir).find({ a => a.name == job.id }) is .Some(a) { a.ram_mb } else { 0 }
+        for argv in plan(device, job.action, ram_mb)? {
+            let _ = Tools.run(argv, ACTION_LIMIT_S)?
+        }
+        .None
+    } catch {
+        ToolError { tool, message } => .Some("$tool: $message")
+        Refused { why } => .Some(why)
+    }
+}
+
+pub fn work(avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
+    while Deck.next_job() is .Some(job) {
+        let error = run_job(job, avd_dir)
+        // First, or the list would show the job done on a device in its old state.
+        refresh(job.platform, avd_dir)
+        Deck.finish(job.id, error)
+    }
+}

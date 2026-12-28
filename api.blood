@@ -1,0 +1,53 @@
+namespace simdeck
+
+@derive(Copy, std.Json)
+priv struct ModeRequest {
+    mode: Mode
+    // Opens the tool's own window; without it the device runs headless.
+    window: bool = false
+}
+
+const LIST: u32 = 0
+const START: u32 = 1
+const STOP: u32 = 2
+const SWITCH: u32 = 3
+
+pub layer Api.App(move token: str): http.App needs { Deck } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/api/devices", LIST)?
+        b.add(.Post, "/api/devices/{platform}/{id}/start", START)?
+        b.add(.Post, "/api/devices/{platform}/{id}/stop", STOP)?
+        b.add(.Post, "/api/devices/{platform}/{id}/switch", SWITCH)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        // Before the 404, so a page without the token learns nothing about the routes.
+        if !std.crypto.ct_eq(req.bearer() ?? "", token) {
+            return http.Response.error_json(401, "unauthorized", "missing or wrong token")
+        }
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        if req.route_id == LIST {
+            Deck.want(.Ios)
+            Deck.want(.Android)
+            return http.Response.json(200, Deck.listing())
+        }
+        let job = try { read_job(req)? } catch { http.Answered { answer } => return answer }
+        if !Deck.submit(move job) {
+            return http.Response.error_json(409, "busy", "another action is running on this device")
+        }
+        http.Response.empty(202)
+    }
+}
+
+priv fn read_job(req: http.Request) -> Job fails { http.Answered } {
+    let platform: Platform = match req.param(0) ?? "" {
+        "ios" => .Ios
+        "android" => .Android
+        _ => fail http.Answered { answer: http.Response.error_json(404, "not_found", "the platform is ios or android") }
+    }
+    let action: Action = if req.route_id == STOP { .Stop } else {
+        let wanted = req.json<ModeRequest>()?
+        if req.route_id == START { .Start { mode: wanted.mode, window: wanted.window } } else { .Switch { mode: wanted.mode, window: wanted.window } }
+    }
+    Job { platform, id: req.param(1) ?? "", action }
+}

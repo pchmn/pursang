@@ -1,0 +1,65 @@
+namespace simdeck.ios
+
+@derive(Copy, std.Json)
+priv struct Memory { bytes: u64 }
+
+@derive(std.Json)
+priv struct Simulator {
+    udid: str
+    name: str
+    state: str
+    platform: str
+    @std.Json(rename: "osVersion")
+    os_version: str
+    @std.Json(rename: "managedDisabled")
+    managed_disabled: Option<u64>
+    @std.Json(rename: "managedTotal")
+    managed_total: u64
+    memory: Option<Memory>
+}
+
+pub fn list() -> Vec<simdeck.Device> needs { simdeck.Tools } fails { simdeck.ToolError } {
+    parse(simdeck.Tools.run(["simslim", "list", "--json"], simdeck.READ_LIMIT_S)?)?
+}
+
+pub fn parse(json: str) -> Vec<simdeck.Device> fails { simdeck.ToolError } {
+    let sims = try { std.json.decode<Vec<Simulator>>(json)? } catch {
+        std.json.Bad { .. } => fail simdeck.ToolError { tool: "simslim", message: "unexpected answer to `list --json`" }
+    }
+    let devices: Vec<simdeck.Device> = []
+    for sim in sims {
+        let running = sim.state != "Shutdown"
+        devices.push(simdeck.Device {
+            id: sim.udid.clone()
+            platform: .Ios
+            name: sim.name.clone()
+            os: "${sim.platform} ${sim.os_version}"
+            running
+            mode: if running { mode_of(sim) } else { .None }
+            ram_bytes: if sim.memory is .Some(m) { .Some(m.bytes) } else { .None }
+            busy: .None
+            error: .None
+        })
+    }
+    devices
+}
+
+// A light simulator keeps a few managed services: "Slim iPhone 17" has 172 of 173 off.
+priv fn mode_of(sim: Simulator) -> Option<simdeck.Mode> {
+    let .Some(off) = sim.managed_disabled else { return .None }
+    .Some(if off * 2 > sim.managed_total { .Light } else { .Full })
+}
+
+/// Before iOS 18.5 a simulator forgets its disabled services at each boot.
+pub fn keeps_mode(os: str) -> bool {
+    let words = os.split(" ")
+    let version = words[words.len() - 1].split(".")
+    let major = std.num.parse_u64(version[0]) ?? 0
+    let minor = if version.len() > 1 { std.num.parse_u64(version[1]) ?? 0 } else { 0 }
+    let since: (u64, u64) = match words[0] {
+        "watchOS" => (11, 5)
+        "visionOS" => (2, 5)
+        _ => (18, 5)
+    }
+    major > since.0 || (major == since.0 && minor >= since.1)
+}

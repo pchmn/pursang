@@ -1,0 +1,94 @@
+namespace simdeck
+
+@derive(Copy, Eq, Show)
+pub enum Action {
+    Start { mode: Mode, window: bool }
+    Stop
+    Switch { mode: Mode, window: bool }
+}
+
+pub struct Refused { pub why: str }
+
+pub fn Action.label(a: Action) -> str {
+    match a {
+        .Start { .. } => "starting"
+        .Stop => "stopping"
+        .Switch { .. } => "switching"
+    }
+}
+
+/// The commands that carry out `action` on `device` as it is now, in order.
+pub fn plan(device: Device, action: Action, avd_ram_mb: u64) -> Vec<Vec<str>> fails { Refused } {
+    match action {
+        .Start { mode, window } => {
+            if device.running { fail Refused { why: "already running" } }
+            start(device, mode, window, avd_ram_mb)
+        }
+        .Stop => {
+            if !device.running { fail Refused { why: "already stopped" } }
+            [stop(device)]
+        }
+        .Switch { mode, window } => {
+            if !device.running { fail Refused { why: "not running: choose the mode when starting it" } }
+            if device.mode == .Some(mode) { return [] }
+            switch_to(device, mode, window, avd_ram_mb)
+        }
+    }
+}
+
+priv fn start(device: Device, mode: Mode, window: bool, avd_ram_mb: u64) -> Vec<Vec<str>> {
+    let id = device.id.clone()
+    if device.platform is .Android { return start_avd(id, mode, window, avd_ram_mb) }
+    let steps: Vec<Vec<str>> = match (mode, ios.keeps_mode(device.os)) {
+        (.Light, true) => [["simslim", "on", id.clone(), "--no-boot"], ["simslim", "boot", id.clone()]]
+        (.Light, false) => [["simslim", "boot", id.clone()], ["simslim", "on", id.clone(), "--no-reboot"]]
+        // `off` also boots the simulator.
+        (.Full, true) => [["simslim", "off", id.clone()]]
+        (.Full, false) => [["simslim", "boot", id.clone()]]
+    }
+    if window { steps.push(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", id]) }
+    steps
+}
+
+const LIGHT_AVD_MAX_MB: u64 = 2048
+
+priv fn start_avd(id: str, mode: Mode, window: bool, ram_mb: u64) -> Vec<Vec<str>> {
+    let argv: Vec<str> = ["avdslim", "start", id.clone()]
+    if !window { argv.push("--headless") }
+    match mode {
+        .Light => {
+            // Without --ram avdslim ignores the AVD's own size and takes 1536 MB.
+            if ram_mb > 0 && ram_mb <= LIGHT_AVD_MAX_MB { argv.push("--ram=$ram_mb") }
+            [argv]
+        }
+        .Full => {
+            argv.push("--no-lowram")
+            // A golden snapshot would bring the light guest back.
+            argv.push("--cold")
+            if ram_mb > 0 { argv.push("--ram=$ram_mb") }
+            // Only a start that slims waits for the end of the boot, which `off` needs.
+            [argv, ["avdslim", "off", id.clone()]]
+        }
+    }
+}
+
+priv fn stop(device: Device) -> Vec<str> {
+    match device.platform {
+        .Ios => ["simslim", "shutdown", device.id.clone()]
+        // Without -f avdslim asks a question on stdin.
+        .Android => ["avdslim", "stop", device.id.clone(), "-f"]
+    }
+}
+
+priv fn switch_to(device: Device, mode: Mode, window: bool, avd_ram_mb: u64) -> Vec<Vec<str>> {
+    if device.platform is .Android {
+        // An emulator's RAM is fixed when it starts.
+        let steps: Vec<Vec<str>> = [stop(device)]
+        steps.append_move(start_avd(device.id, mode, window, avd_ram_mb))
+        return steps
+    }
+    match (mode, ios.keeps_mode(device.os)) {
+        (.Light, _) => [["simslim", "on", device.id.clone(), "--no-reboot"]]
+        (.Full, _) => [["simslim", "off", device.id.clone()]]
+    }
+}

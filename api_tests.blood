@@ -1,0 +1,100 @@
+namespace simdeck.api_tests
+
+// One light simulator, running; every other tool is missing.
+layer FakeTools: simdeck.Tools {
+    fn run(argv: Vec<str>, limit_s: u64) -> str fails { simdeck.ToolError } {
+        if argv[0] == "simslim" && argv[1] == "list" {
+            return r#"[{"udid":"A","name":"iPhone","state":"Booted","platform":"iOS","osVersion":"26.2","managedDisabled":172,"managedTotal":173,"memory":{"bytes":5}}]"#
+        }
+        if argv[0] == "simslim" && argv[1] == "shutdown" { return "" }
+        fail simdeck.ToolError { tool: argv[0].clone(), message: "not installed, or not on PATH" }
+    }
+}
+
+const AUTH: str = "Authorization: Bearer secret\r\n"
+
+test "a request without the right token is refused, even on an unknown path" {
+    provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
+        provide { simdeck.Api.App("secret") } {
+            assert http.call(.Get, "/api/devices").status == 401
+            assert http.call(.Get, "/nothing").status == 401
+            assert http.call(.Get, "/api/devices", "Authorization: Bearer secre\r\n").status == 401
+            assert http.call(.Get, "/nothing", AUTH).status == 404
+        }
+    }
+}
+
+test "an action marks the device busy, refuses a second one, then clears" {
+    provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
+        provide { simdeck.Api.App("secret") } {
+            simdeck.refresh(.Ios, "/avd")
+            assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 202
+            assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 409
+            assert body(http.call(.Get, "/api/devices", AUTH)).contains("\"busy\":\"stopping\"")
+            let .Some(job) = simdeck.Deck.next_job() else { return }
+            simdeck.Deck.finish(job.id, simdeck.run_job(job, "/avd"))
+            let after = body(http.call(.Get, "/api/devices", AUTH))
+            assert !after.contains("stopping")
+            assert after.contains("\"error\":null") || !after.contains("\"error\"")
+        }
+    }
+}
+
+test "a start needs a known mode and platform" {
+    provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
+        provide { simdeck.Api.App("secret") } {
+            assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{}").status == 422
+            assert http.call(.Post, "/api/devices/windows/A/stop", AUTH).status == 404
+            assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{\"mode\":\"light\"}").status == 202
+        }
+    }
+}
+
+test "a missing tool hides its platform, not the other one" {
+    provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
+        std.sys.Fs.make_dir_all("/avd/P.avd")?
+        std.sys.write_text("/avd/P.ini", "path=/avd/P.avd\ntarget=android-37\n")?
+        std.sys.write_text("/avd/P.avd/config.ini", "hw.ramSize=2048\n")?
+        assert simdeck.Deck.listing().loading
+        simdeck.refresh(.Ios, "/avd")
+        simdeck.refresh(.Android, "/avd")
+        let listing = simdeck.Deck.listing()
+        assert !listing.loading && listing.devices.len() == 1
+        assert listing.problems == ["ps: not installed, or not on PATH"]
+    }
+}
+
+test "a slow reading does not replace one that started later" {
+    provide { simdeck.Deck.Memory } {
+        let slow = simdeck.Deck.turn()
+        let quick = simdeck.Deck.turn()
+        simdeck.Deck.keep(.Ios, quick, .Err("quick"))
+        simdeck.Deck.keep(.Ios, slow, .Err("slow"))
+        assert simdeck.Deck.listing().problems == ["quick"]
+    }
+}
+
+test "a job still queued when the server stops does not start" {
+    provide { simdeck.Deck.Memory } {
+        assert simdeck.Deck.submit(simdeck.Job { platform: .Ios, id: "A", action: .Stop })
+        simdeck.Deck.close()
+        assert simdeck.Deck.next_job().is_none()
+    }
+}
+
+test "a job reports why it failed" {
+    provide { std.sys.MemFs, FakeTools } {
+        let start = simdeck.Action.Start { mode: .Light, window: false }
+        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "A", action: start }, "/avd") == .Some("already running")
+        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "Z", action: .Stop }, "/avd") == .Some("no such device")
+        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "A", action: .Stop }, "/avd") == .None
+    }
+}
+
+priv fn body(response: http.Response) -> str {
+    match response.body {
+        .Text(t) => t.clone()
+        .Bytes(b) => std.text.from_utf8(b) ?? ""
+        _ => ""
+    }
+}

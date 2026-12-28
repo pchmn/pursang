@@ -1,0 +1,46 @@
+namespace simdeck
+
+pub struct ToolError {
+    pub tool: str
+    pub message: str
+}
+
+/// Runs the external programs simdeck drives.
+pub shareable service Tools {
+    /// `limit_s` is how long the program may take before it is killed.
+    fn run(argv: Vec<str>, limit_s: u64) -> str fails { ToolError }
+}
+
+pub const READ_LIMIT_S: u64 = 20
+// A first boot on a busy machine takes minutes.
+pub const ACTION_LIMIT_S: u64 = 600
+
+pub layer Tools.Live: Tools needs { std.sys.Process } {
+    fn run(argv: Vec<str>, limit_s: u64) -> str fails { ToolError } {
+        // It drops stdout unless told otherwise.
+        let cmd = std.sys.argv_command(argv)
+        cmd.stdout = .Capture
+        std.sys.timeout(mut cmd, limit_s * 1_000_000_000)
+        let out = try { std.sys.Process.run_status(cmd)? } catch {
+            std.sys.IoError { kind, .. } => {
+                let message = match kind {
+                    .NotFound => "not installed, or not on PATH"
+                    .TimedOut => "no answer after $limit_s s"
+                    _ => "could not run"
+                }
+                fail ToolError { tool: argv[0].clone(), message }
+            }
+        }
+        if out.status is .Code(0) { return out.stdout }
+        fail ToolError { tool: argv[0].clone(), message: last_lines(out.stderr, out.stdout) }
+    }
+}
+
+// simslim explains a failure on stderr, avdslim on stdout.
+priv fn last_lines(stderr: str, stdout: str) -> str {
+    let text = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() }
+    if text.is_empty() { return "failed without a message" }
+    let lines = text.lines()
+    let from = if lines.len() > 5 { lines.len() - 5 } else { 0 }
+    std.text.join(lines.slice(from, lines.len()), "\n")
+}
