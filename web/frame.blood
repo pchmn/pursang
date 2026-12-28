@@ -20,7 +20,7 @@ pub fn load_listing(handle: u64, json: [u8]) -> bool {
     defer { std.hot.box_put<State>(handle, move s) }
     let listing = try { std.json.decode<simdeck.Listing>(std.text.from_utf8_slice(json)?)? } catch { std.Malformed { .. } | std.json.Bad { .. } => return false }
     s.model.notice = .None
-    if s.model.listing != listing { s.model.listing = move listing }
+    s.model.take_listing(move listing)
     s.surface.win.invalidate()
     true
 }
@@ -58,7 +58,40 @@ pub fn take_job(handle: u64, mut out: [u8]) -> u32 {
         .Switch { mode, window } => ("switch", .Some(mode), window)
         .Stop => ("stop", .None, false)
     }
-    let json = std.json.encode(Ask { path: "/api/devices/$platform/${job.id}/$verb", mode, window })
+    write_json(mut out, std.json.encode(Ask { path: "/api/devices/$platform/${job.id}/$verb", mode, window }))
+}
+
+@derive(std.Json)
+priv struct Shown { platform: simdeck.Platform, id: str }
+
+/// Writes the device whose screen the page must show, and answers its length, or 0 for none.
+@export("live_screen")
+pub fn live_screen(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let .Some(screen) = s.model.live_screen() else { return 0u32 }
+    write_json(mut out, std.json.encode(Shown { platform: screen.platform, id: screen.id }))
+}
+
+@export("take_press")
+pub fn take_press(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let .Some(button) = s.model.take_press() else { return 0u32 }
+    write_json(mut out, std.json.encode(button))
+}
+
+/// Shows `text` in place of the screen, or the screen when it is empty.
+@export("note_screen")
+pub fn note_screen(handle: u64, text: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.screen_note = try { std.text.from_utf8_slice(text)?.clone() } catch { std.Malformed { .. } => return false }
+    s.surface.win.invalidate()
+    true
+}
+
+priv fn write_json(mut out: [u8], json: str) -> u32 {
     let n = json.len()
     if n > out.len() { return 0u32 }
     let _ = std.slice.copy_from<u8>(mut out, std.bytes.of_str(json))
@@ -68,7 +101,7 @@ pub fn take_job(handle: u64, mut out: [u8]) -> u32 {
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     std.hot.box_new<State>(State {
-        model: simdeck.view.State {}
+        model: simdeck.view.State { has_screens: true, window: false }
         surface: ui.web.Surface.open<simdeck.view.Msg>(width, height, reduced)
     })
 }

@@ -21,3 +21,19 @@ test "a press queues one job for the host, with the window choice" {
     assert s.take_job() == .Some(simdeck.Job { platform: .Ios, id: "A", action: .Start { mode: .Light, window: true } })
     assert s.take_job() == .None
 }
+
+priv fn listing(d: simdeck.Device) -> simdeck.Listing { simdeck.Listing { devices: [d.clone()], problems: [], loading: false } }
+
+test "starting a device opens its screen, live once it is on, and left when it stops" {
+    let s = simdeck.view.State { has_screens: true, window: false, listing: listing(device(false)) }
+    let cmds = ui.Cmds.new<simdeck.view.Msg>()
+    simdeck.view.on(mut s, .Act { platform: .Ios, id: "A", action: .Start { mode: .Light, window: false } }, mut cmds)
+    s.take_listing(listing(device(false)))
+    assert s.screen.is_some()
+    s.take_listing(listing(simdeck.Device { busy: .Some("starting"), ..device(true) }))
+    assert s.live_screen().is_none()
+    s.take_listing(listing(device(true)))
+    assert s.live_screen().is_some()
+    s.take_listing(listing(device(false)))
+    assert s.screen.is_none()
+}

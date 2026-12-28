@@ -1,0 +1,191 @@
+/// Carries a device's screen to the page. One WebSocket is one open screen: closing it stops the capture.
+///
+/// An iOS screen answers with serve-sim's address, which the page then reads itself.
+/// An Android one passes scrcpy's bytes through, video one way and input the other.
+namespace simdeck.server.screens
+
+const PROTOCOL: str = "simdeck."
+const HEAD_MAX: u64 = 8192
+const HEAD_LIMIT_S: i64 = 5
+const MESSAGE_MAX: u64 = 1 << 20
+const VIDEO_CHUNK: u64 = 1 << 18
+const OPEN_LIMIT_S: u64 = 60
+
+const TEXT: u8 = 0x1
+const BINARY: u8 = 0x2
+const CLOSE: u8 = 0x8
+
+pub struct Opening {
+    pub platform: simdeck.Platform
+    pub id: str
+    pub key: str
+    pub protocol: str
+}
+
+/// The screen `head` asks for, or None when it is not a WebSocket request holding `token`.
+pub fn read_head(head: str, token: str) -> Option<Opening> {
+    let lines = head.split("\r\n")
+    let words = lines[0].split(" ")
+    if words.len() != 3 || words[0] != "GET" { return .None }
+    let path = words[1].split("/")
+    if path.len() != 3 || !is_device_id(path[2]) { return .None }
+    let platform: simdeck.Platform = match path[1] {
+        "ios" => .Ios
+        "android" => .Android
+        _ => return .None
+    }
+    let key = header(lines, "sec-websocket-key") ?? ""
+    let protocol = header(lines, "sec-websocket-protocol") ?? ""
+    if http.websocket_accept_key(key).is_empty() { return .None }
+    if !std.crypto.ct_eq(protocol, "$PROTOCOL$token") { return .None }
+    .Some(Opening { platform, id: path[2].clone(), key, protocol })
+}
+
+priv fn header(lines: Vec<str>, name: str) -> Option<str> {
+    for line in lines {
+        let pair = std.text.splitn(line, ":", 2)
+        if pair.len() == 2 && pair[0].lower() == name { return .Some(pair[1].trim()) }
+    }
+    .None
+}
+
+// It becomes a program's argument, where a leading dash would read as an option.
+priv fn is_device_id(id: str) -> bool {
+    if id.is_empty() || id.starts_with("-") { return false }
+    for b in std.bytes.of_str(id) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.'
+        if !plain { return false }
+    }
+    true
+}
+
+/// Answers pages one after the other, until `scope` is cancelled.
+pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, scope_token: std.tasks.CancelToken) needs { simdeck.Tools, std.sys.Net, std.sys.Stdio, std.tasks.Tasks } {
+    while !scope_token.is_cancelled() {
+        let page = try { std.sys.Net.accept(listener)? } catch { std.sys.IoError { .. } => {
+            // Too many open files, for one: accepting again at once would spin.
+            std.tasks.sleep(std.time.millis(200)) catch { std.tasks.Cancelled { .. } => return }
+            continue
+        } }
+        answer(page, token, tools_dir) catch {
+            std.sys.IoError { .. } | std.tasks.Timeout {} | std.Malformed { .. } => std.sys.Stdio.eprintln("simdeck: a screen's connection was cut")
+        }
+        std.sys.Net.close_quiet(move page)
+    }
+}
+
+priv fn answer(page: std.os.Fd, token: str, tools_dir: str) needs { simdeck.Tools, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout, std.Malformed } {
+    let .Some(opening) = read_head(receive_head(page)?, token) else {
+        std.sys.Net.send(page, std.bytes.of_str("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))?
+        return
+    }
+    let accept = http.websocket_accept_key(opening.key)
+    std.sys.Net.send(page, std.bytes.of_str("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\nSec-WebSocket-Protocol: ${opening.protocol}\r\n\r\n"))?
+    let script = if opening.platform is .Ios { "ios-screen.sh" } else { "android-screen.sh" }
+    let started = try { simdeck.Tools.run(["$tools_dir/$script", opening.id.clone()], OPEN_LIMIT_S)? } catch {
+        simdeck.ToolError { message, .. } => {
+            say(page, Said { error: .Some(message) })?
+            say_goodbye(page)?
+            return
+        }
+    }
+    let lines = started.lines()
+    defer { let _ = simdeck.Tools.run(["kill", lines[0].clone()], simdeck.READ_LIMIT_S) ?? "" }
+    if lines.len() < 2 { return }
+    match opening.platform {
+        .Ios => {
+            say(page, Said { address: .Some(lines[1].clone()) })?
+            listen(page, { text => try paste_ios(page, opening.id, text) })?
+        }
+        .Android => pass_scrcpy(page, std.num.parse_u64(lines[1]) ?? 0)?
+    }
+}
+
+/// What the server tells the page in a text message.
+@derive(std.Json)
+priv struct Said {
+    error: Option<str> = .None
+    // serve-sim's own JSON.
+    address: Option<str> = .None
+    pasted: bool = false
+}
+
+priv fn say(page: std.os.Fd, said: Said) needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.send(page, http.ws_encode_frame(true, TEXT, std.bytes.of_str(std.json.encode(said)), .None))?
+}
+
+priv fn say_goodbye(page: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.send(page, http.ws_encode_frame(true, CLOSE, [], .None))?
+}
+
+priv fn ends_head(rx: [u8]) -> bool {
+    let n = rx.len()
+    n >= 4 && rx[n - 4] == '\r' && rx[n - 3] == '\n' && rx[n - 2] == '\r' && rx[n - 1] == '\n'
+}
+
+// Browsers open connections ahead of time and may send nothing on them.
+priv fn receive_head(page: std.os.Fd) -> str needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout, std.Malformed } {
+    with_timeout(std.time.seconds(HEAD_LIMIT_S)) {
+        let rx = std.bytes.Bytes.new()
+        // A browser sends nothing more before the answer, so the head ends the bytes.
+        while rx.len() < HEAD_MAX && !ends_head(rx) {
+            if std.sys.Net.recv_upto(page, mut rx, HEAD_MAX - rx.len())? == 0 { break }
+        }
+        rx.to_str()?
+    }
+}
+
+/// Hands each of the page's messages to `take` until the page closes.
+priv fn listen(page: std.os.Fd, take: |[u8]| -> Result<(), std.sys.IoError>) needs { std.sys.Net } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.new()
+    loop {
+        match http.ws_decode_frame(rx, MESSAGE_MAX) {
+            .Incomplete => {
+                if std.sys.Net.recv_upto(page, mut rx, 65536)? == 0 { return }
+            }
+            .Frame { frame, consumed } => {
+                rx.consume(consumed)
+                if frame.opcode == CLOSE { return }
+                if frame.opcode == TEXT || frame.opcode == BINARY { take(frame.payload)? }
+            }
+            .TooLarge { .. } | .Malformed => return
+        }
+    }
+}
+
+priv fn paste_ios(page: std.os.Fd, id: str, text: [u8]) needs { simdeck.Tools, std.sys.Net } fails { std.sys.IoError } {
+    let clean = try { std.text.from_utf8_slice(text)?.clone() } catch { std.Malformed { .. } => return }
+    let said = try {
+        let _ = simdeck.Tools.run(["/bin/sh", "-c", "printf %s \"$1\" | LC_ALL=en_US.UTF-8 xcrun simctl pbcopy \"$0\"", id.clone(), clean], simdeck.READ_LIMIT_S)?
+        Said { pasted: true }
+    } catch { simdeck.ToolError { message, .. } => Said { error: .Some(message) } }
+    say(page, said)?
+}
+
+priv fn pass_scrcpy(page: std.os.Fd, port: u64) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let addr = std.sys.SocketAddr.localhost(port.to_u16())
+    // scrcpy takes the first connection for the video, the second for the input.
+    let video = std.sys.Net.connect(addr, .None)?
+    defer std.sys.Net.close_quiet(move video)
+    let control = std.sys.Net.connect(addr, .None)?
+    defer std.sys.Net.close_quiet(move control)
+    scope {
+        let pump = fork { try pass_video(video, page) }
+        let heard = try listen(page, { bytes => try std.sys.Net.send(control, bytes) })
+        std.tasks.Task.cancel(move pump)
+        heard?
+    }
+}
+
+priv fn pass_video(video: std.os.Fd, page: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+    let chunk = std.bytes.Bytes.new()
+    let frame = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(video, mut chunk, VIDEO_CHUNK)? > 0 {
+        http.ws_encode_frame_into(mut frame, true, BINARY, chunk, .None)
+        std.sys.Net.send(page, frame)?
+        chunk.clear()
+        frame.clear()
+    }
+    // The emulator stopped: the page closes in turn, which ends `listen`.
+    say_goodbye(page)?
+}

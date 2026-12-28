@@ -1,6 +1,11 @@
 import { start } from './host.js'
+import { openScreen } from './screen.js'
 
 const READ_EVERY_MS = 3000
+const RETRY_SCREEN_MS = 3000
+// Long enough to come back to a page left for a moment without starting the capture again.
+const HIDDEN_SCREEN_MS = 20_000
+const SCREEN_SLOT = 1
 // In the fragment, which the browser never sends.
 const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
 const decoder = new TextDecoder()
@@ -42,6 +47,7 @@ async function main() {
       const bytes = new Uint8Array(await answer.arrayBuffer())
       if (!withBytes(bytes, (at, length) => exports.load_listing(handle, at, length))) return notice('This page does not match the server: reload it.')
       surface.redraw()
+      followScreen()
     } catch {
       notice('The server does not answer. Trying again…')
     } finally {
@@ -49,16 +55,68 @@ async function main() {
     }
   }
 
-  const JOB_BYTES = 4096
-  const nextJob = () =>
-    withBytes(new Uint8Array(JOB_BYTES), at => {
-      const length = exports.take_job(handle, at, JOB_BYTES) >>> 0
+  const JSON_BYTES = 4096
+  const take = write =>
+    withBytes(new Uint8Array(JSON_BYTES), at => {
+      const length = write(handle, at, JSON_BYTES) >>> 0
       return length ? JSON.parse(decoder.decode(new Uint8Array(exports.memory.buffer, at, length))) : null
     })
 
+  const noteScreen = text => {
+    withBytes(encoder.encode(text), (at, length) => exports.note_screen(handle, at, length))
+    surface.redraw()
+  }
+
+  let relay = null
+  let screen = null
+  let rect = null
+  let hiddenSince = 0
+  const closeScreen = () => {
+    screen?.opened?.close()
+    clearTimeout(screen?.retry)
+    screen = null
+  }
+  const connectScreen = async wanted => {
+    noteScreen('Connecting to the screen…')
+    try {
+      relay ??= `ws://127.0.0.1:${(await (await ask('/api/screens')).json()).port}`
+    } catch {
+      if (screen === wanted) wanted.retry = setTimeout(connectScreen, RETRY_SCREEN_MS, wanted)
+      return
+    }
+    if (screen !== wanted) return
+    wanted.opened = openScreen({
+      relay, token, platform: wanted.platform, id: wanted.id,
+      onPicture: () => noteScreen(''),
+      onClosed: why => {
+        wanted.opened = null
+        noteScreen(why || 'The screen was lost. Trying again…')
+        wanted.retry = setTimeout(connectScreen, RETRY_SCREEN_MS, wanted)
+      },
+    })
+    wanted.opened.place(rect)
+  }
+  // Opens, changes or closes the screen to match what the interface shows.
+  const followScreen = () => {
+    if (ui.dead) return closeScreen()
+    const wanted = hiddenSince && Date.now() - hiddenSince > HIDDEN_SCREEN_MS ? null : take(exports.live_screen)
+    if (wanted?.id === screen?.id && wanted?.platform === screen?.platform) return
+    closeScreen()
+    if (!wanted) return
+    screen = wanted
+    void connectScreen(wanted)
+  }
+  surface.onFrame = frame => {
+    const slot = frame.surfaces.find(({ slotId, visible }) => slotId === SCREEN_SLOT && visible)
+    rect = slot ? slot.rect : null
+    screen?.opened?.place(rect)
+  }
+
   const sendJobs = async () => {
     if (ui.dead) return
-    for (let job = nextJob(); job; job = nextJob()) {
+    followScreen()
+    for (let button = take(exports.take_press); button; button = take(exports.take_press)) screen?.opened?.press(button)
+    for (let job = take(exports.take_job); job; job = take(exports.take_job)) {
       // A refusal means another action holds the device: the next reading shows which.
       await ask(job.path, { method: 'POST', body: JSON.stringify({ mode: job.mode, window: job.window }) }).catch(() => {})
       await read()
@@ -75,8 +133,11 @@ async function main() {
   useTheme()
 
   const readIfShown = () => { if (!document.hidden && !ui.dead) void read() }
-  document.addEventListener('visibilitychange', readIfShown)
-  setInterval(readIfShown, READ_EVERY_MS)
+  document.addEventListener('visibilitychange', () => {
+    hiddenSince = document.hidden ? Date.now() : 0
+    readIfShown()
+  })
+  setInterval(() => document.hidden ? followScreen() : readIfShown(), READ_EVERY_MS)
   await read()
 }
 

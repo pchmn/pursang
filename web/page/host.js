@@ -917,6 +917,8 @@ export async function start(opts = {}) {
 
   function paint(frame) {
     lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels })
+    // simdeck: page.js covers a slot with the device's picture.
+    teardown.onFrame?.(frame)
   }
 
   function releasePointer() {

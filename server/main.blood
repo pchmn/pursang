@@ -7,10 +7,14 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
         let avd_dir = simdeck.android.avd_dir()
         let listener = http.listen(port.to_u16())?
         defer { std.sys.Net.close(move listener) ?? () }
+        let screens_listener = http.listen(0)?
+        defer { std.sys.Net.close(move screens_listener) ?? () }
+        let screens_port = std.sys.Net.local_port(screens_listener)?
+        let tools_dir = std.sys.Env.var("SIMDECK_TOOLS") ?? ""
         let signals = std.sys.Signals.open([.Int, .Term])?
         defer signals.close() ?? ()
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
-        provide { Api.App(token.clone(), std.sys.Env.var("SIMDECK_WEB") ?? "") } {
+        provide { Api.App(token.clone(), std.sys.Env.var("SIMDECK_WEB") ?? "", screens_port) } {
             scope {
                 let a = fork { simdeck.work(avd_dir) }
                 let b = fork { simdeck.work(avd_dir) }
@@ -19,12 +23,26 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                 let e = fork { simdeck.keep_reading(avd_dir) }
                 simdeck.Deck.want(.Ios)
                 simdeck.Deck.want(.Android)
-                let failure = try {
-                    http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
-                    ""
-                } catch {
-                    std.sys.IoError { .. } => "simdeck: the server stopped on a network error"
-                    e => "simdeck: $e"
+                // One fork is one screen open at a time.
+                let failure = scope {
+                    let stop = std.tasks.scope_token()
+                    let s1 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
+                    let s2 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
+                    let s3 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
+                    let s4 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
+                    let ended = try {
+                        http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+                        ""
+                    } catch {
+                        std.sys.IoError { .. } => "simdeck: the server stopped on a network error"
+                        e => "simdeck: $e"
+                    }
+                    stop.cancel()
+                    std.tasks.Task.join_ok(move s1)
+                    std.tasks.Task.join_ok(move s2)
+                    std.tasks.Task.join_ok(move s3)
+                    std.tasks.Task.join_ok(move s4)
+                    ended
                 }
                 // Before any failure leaves the scope, which would wait for the workers for ever.
                 simdeck.Deck.close()

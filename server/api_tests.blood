@@ -15,7 +15,7 @@ const AUTH: str = "Authorization: Bearer secret\r\n"
 
 test "a request without the right token is refused, even on an unknown path" {
     provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
-        provide { simdeck.server.Api.App("secret", "/web") } {
+        provide { simdeck.server.Api.App("secret", "/web", 1234) } {
             assert http.call(.Get, "/api/devices").status == 401
             assert http.call(.Get, "/nothing").status == 401
             assert http.call(.Get, "/api/devices", "Authorization: Bearer secre\r\n").status == 401
@@ -26,7 +26,7 @@ test "a request without the right token is refused, even on an unknown path" {
 
 test "the page needs no token, and no other file is served" {
     provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
-        provide { simdeck.server.Api.App("secret", "/web") } {
+        provide { simdeck.server.Api.App("secret", "/web", 1234) } {
             std.sys.Fs.make_dir_all("/web")?
             std.sys.write_text("/web/index.html", "<p>hello</p>")?
             std.sys.write_text("/web/secret.txt", "no")?
@@ -41,7 +41,7 @@ test "the page needs no token, and no other file is served" {
 
 test "an action marks the device busy, refuses a second one, then clears" {
     provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
-        provide { simdeck.server.Api.App("secret", "/web") } {
+        provide { simdeck.server.Api.App("secret", "/web", 1234) } {
             simdeck.refresh(.Ios, "/avd")
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 202
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 409
@@ -57,7 +57,7 @@ test "an action marks the device busy, refuses a second one, then clears" {
 
 test "a start needs a known mode and platform" {
     provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
-        provide { simdeck.server.Api.App("secret", "/web") } {
+        provide { simdeck.server.Api.App("secret", "/web", 1234) } {
             assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{}").status == 422
             assert http.call(.Post, "/api/devices/windows/A/stop", AUTH).status == 404
             assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{\"mode\":\"light\"}").status == 202

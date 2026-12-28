@@ -5,6 +5,28 @@ pub enum Msg {
     Act { platform: simdeck.Platform, id: str, action: simdeck.Action }
     ToggleWindow
     Show { platform: simdeck.Platform }
+    OpenScreen { platform: simdeck.Platform, id: str }
+    CloseScreen
+    Press { button: Button }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Button {
+    @std.Json(rename: "home")
+    Home
+    @std.Json(rename: "back")
+    Back
+    @std.Json(rename: "recents")
+    Recents
+}
+
+/// The device whose screen fills the window.
+@derive(Eq, Show)
+pub struct Screen {
+    pub platform: simdeck.Platform
+    pub id: str
+    // Whether a listing showed it on or starting: until then an off device is only not started yet.
+    seen: bool = false
 }
 
 pub struct State {
@@ -16,6 +38,12 @@ pub struct State {
     pub shown: simdeck.Platform = simdeck.Platform.Ios
     // Whether a start also opens the device's own window.
     pub window: bool = true
+    // Whether the host can show a device's screen in place of its list.
+    pub has_screens: bool = false
+    pub screen: Option<Screen> = .None
+    // What the host says while it has no picture; empty once it has one.
+    pub screen_note: str = ""
+    pub presses: Vec<Button> = []
     // Height the host's own window buttons cover at the top.
     pub top: f32 = 0.0
     // Jobs asked for and not yet taken by the host.
@@ -24,10 +52,45 @@ pub struct State {
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     match move msg {
-        .Act { platform, id, action } => s.jobs.push(simdeck.Job { platform, id: move id, action })
+        .Act { platform, id, action } => {
+            if s.has_screens && action is .Start { window: false, .. } { s.open_screen(platform, id) }
+            s.jobs.push(simdeck.Job { platform, id: move id, action })
+        }
         .ToggleWindow => s.window = !s.window
         .Show { platform } => s.shown = platform
+        .OpenScreen { platform, id } => s.open_screen(platform, id)
+        .CloseScreen => s.screen = .None
+        .Press { button } => s.presses.push(button)
     }
+}
+
+priv fn State.open_screen(mut s: State, platform: simdeck.Platform, id: str) {
+    s.screen = .Some(Screen { platform, id: id.clone() })
+    s.screen_note = ""
+    s.presses = []
+}
+
+/// Takes a new listing, and leaves the screen of a device that stopped.
+pub fn State.take_listing(mut s: State, move listing: simdeck.Listing) {
+    s.listing = move listing
+    let .Some(screen) = s.screen.clone() else { return }
+    if s.listing.devices.any({ d => d.id == screen.id && is_active(d) }) {
+        s.screen = .Some(Screen { platform: screen.platform, id: screen.id.clone(), seen: true })
+    } else if screen.seen {
+        s.screen = .None
+    }
+}
+
+/// The device whose screen the host should be showing now: open, on, and done starting.
+pub fn State.live_screen(s: State) -> Option<Screen> {
+    let .Some(screen) = s.screen.clone() else { return .None }
+    if s.listing.devices.any({ d => d.id == screen.id && d.running && d.busy.is_none() }) { .Some(screen) } else { .None }
+}
+
+/// The oldest press of a screen's button, now the host's to send.
+pub fn State.take_press(mut s: State) -> Option<Button> {
+    if s.presses.is_empty() { return .None }
+    (try s.presses.remove(0)).ok()
 }
 
 /// The oldest job the user asked for, now the host's to carry out.
@@ -42,6 +105,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.all(16.0) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         if s.top > 0.0 { v.spacer("top", .Fill, .Fixed(s.top)) }
+        if s.screen is .Some(screen) {
+            if s.listing.devices.find({ d => d.id == screen.id }) is .Some(d) {
+                screen_page(mut v, d, s, p)
+                return
+            }
+        }
         v.scroll("page", ui.Box { h: .Fill, gap: 20.0, style: page }) { mut v =>
             for i in 0..s.listing.problems.len() { alert(mut v, "problem$i", s.listing.problems[i], p) }
             if s.notice is .Some(text) { alert(mut v, "notice", text, p) }
@@ -55,6 +124,53 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         ui.kit.switch_compact(mut v, "window", "Open the device's window", s.window, .ToggleWindow, s.theme)
     }
 }
+
+priv fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State, p: Palette) {
+    let quiet = ui.kit.ButtonStyle { size: .Sm }
+    let bar = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })
+    v.row("bar", ui.Box { gap: 12.0, align: .Center, style: bar }) { mut v =>
+        ui.kit.button(mut v, "close", "‹ Devices", quiet, s.theme, .CloseScreen)
+        labels(mut v, d, p)
+        ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm, disabled: d.busy.is_some() }, s.theme, act(d, .Stop))
+    }
+    ui.kit.divider_h(mut v, "line", s.theme)
+    if s.notice is .Some(text) { alert(mut v, "notice", text, p) }
+    if d.error is .Some(why) {
+        v.col("problem", ui.Box { style: bar }) { mut v => alert(mut v, "error", why, p) }
+    }
+    let note = match d.busy {
+        .Some("stopping") => "Stopping the device…"
+        .Some(_) => "Starting the device…"
+        .None => s.screen_note.clone()
+    }
+    if note.is_empty() {
+        let around = v.style(ui.Style { pad: ui.Insets.all(12.0) })
+        v.col("around", ui.Box { h: .Fill, style: around }) { mut v => v.surface("screen", SCREEN_SLOT, .Fill, .Fill) }
+    } else {
+        let centered = v.style(ui.Style { pad: ui.Insets.all(24.0) })
+        v.col("note", ui.Box { h: .Fill, justify: .Center, style: centered }) { mut v =>
+            v.text_box("text", note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.base.muted), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) }))
+        }
+    }
+    if d.busy.is_some() { return }
+    v.row("foot", ui.Box { justify: .Center, style: bar }) { mut v =>
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            if d.platform is .Android { device_button(mut v, "Back", .Back, s) }
+            device_button(mut v, "Home", .Home, s)
+            if d.platform is .Android { device_button(mut v, "Recents", .Recents, s) }
+        }
+    }
+}
+
+// Sized here: the page reserves too little width for a label as wide as "Home".
+priv fn device_button(mut v: ui.View<Msg>, label: str, button: Button, s: State) {
+    v.col(label, ui.Box { w: .Fixed(76.0) }) { mut v =>
+        ui.kit.button(mut v, "press", label, ui.kit.ButtonStyle { size: .Sm, fill: true }, s.theme, .Press { button })
+    }
+}
+
+/// The slot the host covers with the device's picture.
+pub const SCREEN_SLOT: u32 = 1
 
 priv struct Palette { base: ui.Theme, ok: ui.Color, danger: ui.Color }
 
@@ -150,6 +266,7 @@ priv fn actions(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
     let quiet = ui.kit.ButtonStyle { size: .Sm, disabled: d.busy.is_some() }
     v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
         if d.running {
+            if s.has_screens { ui.kit.button(mut v, "screen", "Screen", quiet, s.theme, .OpenScreen { platform: d.platform, id: d.id.clone() }) }
             let other: simdeck.Mode = if d.mode == .Some(.Light) { .Full } else { .Light }
             let label = if other is .Light { "Make light" } else { "Make full" }
             ui.kit.button(mut v, "switch", label, quiet, s.theme, act(d, .Switch { mode: other, window: s.window }))

@@ -1,0 +1,5 @@
+{
+  "name": "simdeck-tools",
+  "private": true,
+  "dependencies": { "@expo/serve-sim": "0.16.0" }
+}

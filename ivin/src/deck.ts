@@ -58,7 +58,7 @@ export const makeDeck = (ctx: ServerContext) => {
     const { stdout } = await ctx.exec("node", ["-p", "process.env.PATH"])
     if (run !== thisRun) return
     const started = spawn("/bin/sh", ["-c", STOP_WITH_IVIN, `${folder}/simdeck-server`], {
-      env: { ...process.env, PATH: stdout.trim(), SIMDECK_WEB: `${folder}/web` },
+      env: { ...process.env, PATH: stdout.trim(), SIMDECK_WEB: `${folder}/web`, SIMDECK_TOOLS: `${folder}/tools` },
     })
     child = started
     const url = await whenReady(started)
