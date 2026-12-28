@@ -6,8 +6,8 @@ Needs an Apple silicon Mac, Xcode 26, the Android SDK, [simslim](https://github.
 
 ```sh
 blood test
-./build.sh                  # writes dist/
-open dist/simdeck.app
+./build.sh                  # writes dist/simdeck.app
+rm -rf /Applications/simdeck.app && ditto dist/simdeck.app /Applications/simdeck.app
 ```
 
 | Folder | What it holds |
@@ -27,8 +27,9 @@ In `web/page`, `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window
 
 ```sh
 ln -s "$PWD/ivin" ~/.ivin/plugins/simdeck
-ivin settings set simdeck.folder "$PWD/dist"
 ```
+
+The plugin runs the server that `/Applications/simdeck.app` holds. Set `simdeck.folder` to the `Contents/Resources` of another build to use that one.
 
 ## Starting an emulator
 
@@ -36,7 +37,7 @@ An emulator saves its state when it stops. The next start resumes it, apps open 
 
 ## Server
 
-`dist/simdeck-server` listens on `127.0.0.1` and prints one JSON line, `{"url", "token"}`. Set `SIMDECK_PORT` or `SIMDECK_TOKEN` to choose them, `SIMDECK_TOOLS` to `dist/tools`, and `SIMDECK_WEB` to the page's folder; the page is then at `<url>/#token=<token>`.
+`simdeck-server`, in the app's `Contents/Resources`, listens on `127.0.0.1` and prints one JSON line, `{"url", "token"}`. Set `SIMDECK_PORT` or `SIMDECK_TOKEN` to choose them, `SIMDECK_TOOLS` and `SIMDECK_WEB` to the `tools` and `web` folders beside it; the page is then at `<url>/#token=<token>`.
 
 Every request to the API needs `Authorization: Bearer <token>`.
 

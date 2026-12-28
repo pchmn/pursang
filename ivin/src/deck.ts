@@ -52,7 +52,7 @@ export const makeDeck = (ctx: ServerContext) => {
     const thisRun = run
     const folder = await ctx.settings.get("folder")
     if (typeof folder !== "string" || folder === "") {
-      throw new Error("Set the folder simdeck was built in: ivin settings set simdeck.folder <path>/dist")
+      throw new Error("Set the Resources folder of simdeck.app: ivin settings set simdeck.folder <path>/simdeck.app/Contents/Resources")
     }
     // ctx.exec sees the login shell's PATH, which this process does not have.
     const { stdout } = await ctx.exec("node", ["-p", "process.env.PATH"])

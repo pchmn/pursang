@@ -16,9 +16,9 @@
     "settings": {
       "folder": {
         "type": "string",
-        "default": "",
-        "title": "Build folder",
-        "description": "Absolute path of the dist folder that simdeck's build.sh writes."
+        "default": "/Applications/simdeck.app/Contents/Resources",
+        "title": "Server folder",
+        "description": "Absolute path of the Resources folder of simdeck.app, which holds the server and its page."
       }
     },
     "views": {
