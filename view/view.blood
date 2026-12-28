@@ -284,7 +284,7 @@ priv fn running(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
 }
 
 // Only an emulator resumes where it was left, so only it needs a way to boot afresh.
-fn restart(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+priv fn restart(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
     if !(d.platform is .Android) { return }
     round(mut v, "restart", .Restart, "Restart ${d.name}", 36.0, .Soft, act(d, .Restart { mode: d.mode ?? s.mode, window: s.window }))
 }
