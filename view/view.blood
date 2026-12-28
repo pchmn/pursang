@@ -93,7 +93,8 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn State.open_screen(mut s: State, platform: simdeck.Platform, id: str) {
+/// Shows a device's screen in place of the list, once it is on.
+pub fn State.open_screen(mut s: State, platform: simdeck.Platform, id: str) {
     s.shown = platform
     s.set_screen(platform, .Some(Screen { platform, id: id.clone() }))
     s.forget_picture()

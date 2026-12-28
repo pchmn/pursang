@@ -65,6 +65,17 @@ test "a start needs a known mode and platform" {
     }
 }
 
+test "a screen asked of a page is given to that page, once" {
+    provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
+        provide { simdeck.server.Api.App("secret", "/web", 1234) } {
+            assert http.call(.Post, "/api/pages/P/screens", AUTH, "{\"platform\":\"ios\",\"id\":\"A\"}").status == 202
+            assert body(http.call(.Post, "/api/pages/Q/screens/take", AUTH)) == "[]"
+            assert body(http.call(.Post, "/api/pages/P/screens/take", AUTH)).contains("\"id\":\"A\"")
+            assert body(http.call(.Post, "/api/pages/P/screens/take", AUTH)) == "[]"
+        }
+    }
+}
+
 test "a missing tool hides its platform, not the other one" {
     provide { std.sys.MemFs, FakeTools, simdeck.Deck.Memory } {
         std.sys.Fs.make_dir_all("/avd/P.avd")?

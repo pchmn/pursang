@@ -39,6 +39,8 @@ export const makeDeck = (ctx: ServerContext) => {
   let stopTimer: ReturnType<typeof setTimeout> | undefined
   // Changes at each stop, so a start still under way knows it was stopped.
   let run = 0
+  // Whether a view shows it: only then does something else stop it later.
+  let held = false
 
   const stop = () => {
     clearTimeout(stopTimer)
@@ -69,9 +71,22 @@ export const makeDeck = (ctx: ServerContext) => {
     })
   }
 
+  // Delayed, so closing a view and opening it again keeps the server.
+  const release = () => {
+    held = false
+    clearTimeout(stopTimer)
+    stopTimer = setTimeout(stop, STOP_DELAY_MS)
+  }
+
   ctx.signal.addEventListener("abort", stop)
 
   return {
+    hold: () => {
+      held = true
+    },
+    releaseUnlessHeld: () => {
+      if (!held) release()
+    },
     open: (): DeckState => {
       clearTimeout(stopTimer)
       const current = state
@@ -90,10 +105,6 @@ export const makeDeck = (ctx: ServerContext) => {
       })
       return { state: "starting" }
     },
-    // Delayed, so closing a view and opening it again keeps the server.
-    release: () => {
-      clearTimeout(stopTimer)
-      stopTimer = setTimeout(stop, STOP_DELAY_MS)
-    },
+    release,
   }
 }

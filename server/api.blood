@@ -19,6 +19,8 @@ const PAGE: u32 = 4
 const PAGE_FILE: u32 = 5
 const SCREENS: u32 = 6
 const RESTART: u32 = 7
+const ASK_PAGE: u32 = 8
+const TAKE_ASKED: u32 = 9
 
 // The only files served, so a path cannot reach another one.
 const PAGE_FILES: [(str, str); 15] = [
@@ -48,6 +50,8 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
         b.add(.Post, "/api/devices/{platform}/{id}/stop", STOP)?
         b.add(.Post, "/api/devices/{platform}/{id}/switch", SWITCH)?
         b.add(.Post, "/api/devices/{platform}/{id}/restart", RESTART)?
+        b.add(.Post, "/api/pages/{page}/screens", ASK_PAGE)?
+        b.add(.Post, "/api/pages/{page}/screens/take", TAKE_ASKED)?
         b.add(.Get, "/", PAGE)?
         b.add(.Get, "/{file}", PAGE_FILE)?
     }
@@ -69,6 +73,12 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
             return http.Response.json(200, simdeck.Deck.listing())
         }
         if req.route_id == SCREENS { return http.Response.json(200, ScreensAnswer { port: screens_port }) }
+        if req.route_id == ASK_PAGE {
+            let device = try { req.json<simdeck.DeviceRef>()? } catch { http.Answered { answer } => return answer }
+            simdeck.Deck.ask_page(req.param(0) ?? "", move device)
+            return http.Response.empty(202)
+        }
+        if req.route_id == TAKE_ASKED { return http.Response.json(200, simdeck.Deck.take_asked(req.param(0) ?? "")) }
         if req.route_id == PAGE || req.route_id == PAGE_FILE {
             return http.Response.error_json(404, "not_found", "no such page")
         }

@@ -25,6 +25,7 @@ pub struct DeckState {
     ios: Shelf
     android: Shelf
     turns: u64
+    asked: Map<str, Vec<DeviceRef>>
 }
 
 /// What the server and its workers share: the last known devices and the jobs under way.
@@ -44,6 +45,10 @@ pub shareable service Deck {
     /// Keeps a reading, unless one that started later is already kept.
     fn keep(platform: Platform, turn: u64, reading: Result<Vec<Device>, str>)
     fn read_done(platform: Platform)
+    /// Asks `page` to open a device's screen.
+    fn ask_page(page: str, move device: DeviceRef)
+    /// The screens asked of `page` since the last call, oldest first.
+    fn take_asked(page: str) -> Vec<DeviceRef>
     fn close()
 }
 
@@ -55,7 +60,7 @@ priv fn DeckState.shelf(mut s: DeckState, platform: Platform, change: |mut Shelf
 }
 
 pub layer Deck.Memory: Deck {
-    let state: Shared<Mutex<DeckState>> = Shared.new_mutex<DeckState>(DeckState { progress: Map.new(), ios: Shelf {}, android: Shelf {}, turns: 0 })
+    let state: Shared<Mutex<DeckState>> = Shared.new_mutex<DeckState>(DeckState { progress: Map.new(), ios: Shelf {}, android: Shelf {}, turns: 0, asked: Map.new() })
     let jobs: std.sync.Channel<Job> = std.sync.Channel.new<Job>(0)
     defer drop_jobs(move jobs)
     let reads: std.sync.Channel<Platform> = std.sync.Channel.new<Platform>(0)
@@ -141,6 +146,22 @@ pub layer Deck.Memory: Deck {
 
     fn read_done(platform: Platform) {
         Shared.with_mutex(state, { mut s => s.shelf(platform, { mut shelf => shelf.refreshing = false }) })
+    }
+
+    fn ask_page(page: str, move device: DeviceRef) {
+        Shared.with_mutex(state, { mut s =>
+            let asked = s.asked.lookup(page) ?? []
+            asked.push(device.clone())
+            s.asked.insert(page.clone(), asked)
+        })
+    }
+
+    fn take_asked(page: str) -> Vec<DeviceRef> {
+        Shared.with_mutex(state, { mut s =>
+            let asked = s.asked.lookup(page) ?? []
+            if !asked.is_empty() { s.asked.insert(page.clone(), []) }
+            asked
+        })
     }
 
     fn close() {

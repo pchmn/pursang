@@ -19,6 +19,18 @@
         "default": "/Applications/simdeck.app/Contents/Resources",
         "title": "Server folder",
         "description": "Absolute path of the Resources folder of simdeck.app, which holds the server and its page."
+      },
+      "iosDevice": {
+        "type": "string",
+        "default": "",
+        "title": "iOS simulator for agents",
+        "description": "The simulator simdeck.show starts for \"ios\" when none runs."
+      },
+      "androidDevice": {
+        "type": "string",
+        "default": "",
+        "title": "Android emulator for agents",
+        "description": "The emulator simdeck.show starts for \"android\" when none runs."
       }
     },
     "views": {
@@ -30,7 +42,8 @@
       }
     },
     "permissions": {
-      "exec": ["node"]
+      "exec": ["node", "adb"],
+      "fetch": ["127.0.0.1"]
     }
   }
 }

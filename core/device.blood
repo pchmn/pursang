@@ -16,6 +16,13 @@ pub enum Mode {
     Full
 }
 
+/// A device by its two names.
+@derive(Eq, Show, std.Json)
+pub struct DeviceRef {
+    pub platform: Platform
+    pub id: str
+}
+
 @derive(Eq, Show, std.Json)
 pub struct Device {
     pub id: str

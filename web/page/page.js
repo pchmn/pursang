@@ -9,7 +9,10 @@ const HIDDEN_SCREEN_MS = 20_000
 const LEFT_SCREEN_MS = 300_000
 const SCREEN_SLOT = 1
 // In the fragment, which the browser never sends.
-const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
+const address = new URLSearchParams(location.hash.slice(1))
+const token = address.get('token') ?? ''
+// The name another program asks this page by.
+const pageName = address.get('page')
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 
@@ -50,6 +53,10 @@ async function main() {
       if (!answer.ok) return notice(`The server answered with an error (${answer.status}).`)
       const bytes = new Uint8Array(await answer.arrayBuffer())
       if (!withBytes(bytes, (at, length) => exports.load_listing(handle, at, length))) return notice('This page does not match the server: reload it.')
+      if (pageName) {
+        const asked = await ask(`/api/pages/${encodeURIComponent(pageName)}/screens/take`, { method: 'POST' })
+        if (asked.ok) for (const device of await asked.json()) withBytes(encoder.encode(JSON.stringify(device)), (at, length) => exports.open_screen(handle, at, length))
+      }
       surface.redraw()
       followScreens()
     } catch {

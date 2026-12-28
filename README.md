@@ -31,6 +31,14 @@ ln -s "$PWD/ivin" ~/.ivin/plugins/simdeck
 
 The plugin runs the server that `/Applications/simdeck.app` holds. Set `simdeck.folder` to the `Contents/Resources` of another build to use that one.
 
+An agent, or a script in one of ivin's sessions, starts a device and shows it beside that session with:
+
+```sh
+ivin run simdeck.show --args '{"device": "ios"}'
+```
+
+`device` is a name, or `ios` or `android` for the one that runs, else the one `simdeck.iosDevice` or `simdeck.androidDevice` names. It starts light unless `mode` is `full`, and the answer comes once it is on, with its UDID or adb serial as `target`.
+
 ## Starting an emulator
 
 An emulator saves its state when it stops. The next start resumes it, apps open included, when that state comes from its last session and has the same mode and RAM. Otherwise it boots afresh through avdslim, which cannot resume. `restart` always boots afresh.
@@ -49,7 +57,11 @@ Every request to the API needs `Authorization: Bearer <token>`.
 | `POST /api/devices/{ios\|android}/{id}/restart` | the same |
 | `POST /api/devices/{ios\|android}/{id}/stop` | |
 | `GET /api/screens` | |
+| `POST /api/pages/{page}/screens` | `{"platform": "ios"\|"android", "id"}` |
+| `POST /api/pages/{page}/screens/take` | |
 
 An action answers `202` at once, or `409` while another runs on the device. Follow it in the list: `busy` says what is under way, `error` how the last one failed. `window` opens the tool's own window; without it the device runs headless.
+
+The page opened with `&page=<name>` in its address opens the screens posted to `/api/pages/<name>/screens`, which it takes at each reading.
 
 `GET /api/screens` gives the port of the screens. A screen is one WebSocket, `ws://127.0.0.1:<port>/{ios|android}/{id}` with the subprotocol `simdeck.<token>`: the capture runs while it is open, four at a time at most. An iOS screen sends H.264, each binary message opening with 1 (the decoder's `avcC` description), 2 (a key frame) or 3 (another frame); it takes touches, keys, characters and Home as `server/ios.blood` reads them, and pastes any text sent to it. An Android one passes scrcpy's video and control bytes through. Either can answer `{"error"}`.

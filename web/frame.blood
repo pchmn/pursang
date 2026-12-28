@@ -68,6 +68,17 @@ pub fn live_screens(handle: u64, mut out: [u8]) -> u32 {
     write_json(mut out, std.json.encode(live))
 }
 
+/// Opens the screen of the device `json` names; false when it names none.
+@export("open_screen")
+pub fn open_screen(handle: u64, json: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let device = try { std.json.decode<simdeck.DeviceRef>(std.text.from_utf8_slice(json)?)? } catch { std.Malformed { .. } | std.json.Bad { .. } => return false }
+    s.model.open_screen(device.platform, device.id)
+    s.surface.win.invalidate()
+    true
+}
+
 @export("take_press")
 pub fn take_press(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
