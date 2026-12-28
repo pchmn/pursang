@@ -1,5 +1,5 @@
 {
-  "name": "ivin-plugin-simdeck",
+  "name": "ivin-plugin-pursang",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,8 +7,8 @@
     "@ivin/plugin-api": "^0"
   },
   "ivin": {
-    "id": "simdeck",
-    "name": "simdeck",
+    "id": "pursang",
+    "name": "Pursang",
     "description": "Starts, stops and slims iOS simulators and Android emulators beside the chat.",
     "icon": "app-window",
     "server": "src/server.ts",
@@ -16,26 +16,26 @@
     "settings": {
       "folder": {
         "type": "string",
-        "default": "/Applications/simdeck.app/Contents/Resources",
+        "default": "/Applications/Pursang.app/Contents/Resources",
         "title": "Server folder",
-        "description": "Absolute path of the Resources folder of simdeck.app, which holds the server and its page."
+        "description": "Absolute path of the Resources folder of Pursang.app, which holds the server and its page."
       },
       "iosDevice": {
         "type": "string",
         "default": "",
         "title": "iOS simulator for agents",
-        "description": "The simulator simdeck.show starts for \"ios\" when none runs."
+        "description": "The simulator pursang.show starts for \"ios\" when none runs."
       },
       "androidDevice": {
         "type": "string",
         "default": "",
         "title": "Android emulator for agents",
-        "description": "The emulator simdeck.show starts for \"android\" when none runs."
+        "description": "The emulator pursang.show starts for \"android\" when none runs."
       }
     },
     "views": {
       "devices": {
-        "title": "simdeck",
+        "title": "Pursang",
         "icon": "app-window",
         "placements": ["subView", "dialog"],
         "defaultPlacement": "subView"

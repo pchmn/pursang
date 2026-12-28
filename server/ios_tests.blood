@@ -1,15 +1,15 @@
-namespace simdeck.server.ios.tests
+namespace pursang.server.ios.tests
 
 test "a page's touches, keys and Home are read, anything else is not" {
-    let .Some(.Touch { phase, x, y, edge }) = simdeck.server.ios.read_asked([1, 2, 3, 0xff, 0xff, 0, 0]) else { assert false; return }
+    let .Some(.Touch { phase, x, y, edge }) = pursang.server.ios.read_asked([1, 2, 3, 0xff, 0xff, 0, 0]) else { assert false; return }
     assert phase is .Up && x == 1.0 && y == 0.0 && edge == 3
-    assert simdeck.server.ios.read_asked([2, 1, 0xe3]) == .Some(simdeck.server.ios.Asked.Key { down: true, usage: 0xe3 })
-    assert simdeck.server.ios.read_asked([3]) == .Some(simdeck.server.ios.Asked.Home)
-    assert simdeck.server.ios.read_asked([4, 8, 0, 0, 0, 0x61]) == .Some(simdeck.server.ios.Asked.Char { char: 0x61, held: 8 })
-    assert simdeck.server.ios.read_asked([4, 0, 0, 0, 0xd8, 0]).is_none()
-    assert simdeck.server.ios.read_asked([]).is_none()
-    assert simdeck.server.ios.read_asked([1, 0, 0]).is_none()
-    assert simdeck.server.ios.read_asked([1, 9, 0, 0, 0, 0, 0]).is_none()
-    assert simdeck.server.ios.read_asked([2, 1]).is_none()
-    assert simdeck.server.ios.read_asked([9]).is_none()
+    assert pursang.server.ios.read_asked([2, 1, 0xe3]) == .Some(pursang.server.ios.Asked.Key { down: true, usage: 0xe3 })
+    assert pursang.server.ios.read_asked([3]) == .Some(pursang.server.ios.Asked.Home)
+    assert pursang.server.ios.read_asked([4, 8, 0, 0, 0, 0x61]) == .Some(pursang.server.ios.Asked.Char { char: 0x61, held: 8 })
+    assert pursang.server.ios.read_asked([4, 0, 0, 0, 0xd8, 0]).is_none()
+    assert pursang.server.ios.read_asked([]).is_none()
+    assert pursang.server.ios.read_asked([1, 0, 0]).is_none()
+    assert pursang.server.ios.read_asked([1, 9, 0, 0, 0, 0, 0]).is_none()
+    assert pursang.server.ios.read_asked([2, 1]).is_none()
+    assert pursang.server.ios.read_asked([9]).is_none()
 }

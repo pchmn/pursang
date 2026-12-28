@@ -1,8 +1,8 @@
-namespace simdeck.server
+namespace pursang.server
 
 @derive(Copy, std.Json)
 priv struct ModeRequest {
-    mode: simdeck.Mode
+    mode: pursang.Mode
     // Opens the tool's own window; without it the device runs headless.
     window: bool = false
 }
@@ -42,7 +42,7 @@ const PAGE_FILES: [(str, str); 15] = [
 ]
 
 /// `web_dir` holds the page; when empty, only the API is served.
-pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.App needs { simdeck.Deck, std.sys.Fs } {
+pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.App needs { pursang.Deck, std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/api/devices", LIST)?
         b.add(.Get, "/api/screens", SCREENS)?
@@ -68,40 +68,40 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
         }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         if req.route_id == LIST {
-            simdeck.Deck.want(.Ios)
-            simdeck.Deck.want(.Android)
-            return http.Response.json(200, simdeck.Deck.listing())
+            pursang.Deck.want(.Ios)
+            pursang.Deck.want(.Android)
+            return http.Response.json(200, pursang.Deck.listing())
         }
         if req.route_id == SCREENS { return http.Response.json(200, ScreensAnswer { port: screens_port }) }
         if req.route_id == ASK_PAGE {
-            let device = try { req.json<simdeck.DeviceRef>()? } catch { http.Answered { answer } => return answer }
-            simdeck.Deck.ask_page(req.param(0) ?? "", move device)
+            let device = try { req.json<pursang.DeviceRef>()? } catch { http.Answered { answer } => return answer }
+            pursang.Deck.ask_page(req.param(0) ?? "", move device)
             return http.Response.empty(202)
         }
-        if req.route_id == TAKE_ASKED { return http.Response.json(200, simdeck.Deck.take_asked(req.param(0) ?? "")) }
+        if req.route_id == TAKE_ASKED { return http.Response.json(200, pursang.Deck.take_asked(req.param(0) ?? "")) }
         if req.route_id == PAGE || req.route_id == PAGE_FILE {
             return http.Response.error_json(404, "not_found", "no such page")
         }
         let job = try { read_job(req)? } catch { http.Answered { answer } => return answer }
-        if !simdeck.Deck.submit(move job) {
+        if !pursang.Deck.submit(move job) {
             return http.Response.error_json(409, "busy", "another action is running on this device")
         }
         http.Response.empty(202)
     }
 }
 
-priv fn read_job(req: http.Request) -> simdeck.Job fails { http.Answered } {
-    let platform: simdeck.Platform = match req.param(0) ?? "" {
+priv fn read_job(req: http.Request) -> pursang.Job fails { http.Answered } {
+    let platform: pursang.Platform = match req.param(0) ?? "" {
         "ios" => .Ios
         "android" => .Android
         _ => fail http.Answered { answer: http.Response.error_json(404, "not_found", "the platform is ios or android") }
     }
-    let action: simdeck.Action = if req.route_id == STOP { .Stop } else {
+    let action: pursang.Action = if req.route_id == STOP { .Stop } else {
         let wanted = req.json<ModeRequest>()?
         let (mode, window) = (wanted.mode, wanted.window)
         if req.route_id == START { .Start { mode, window } } else if req.route_id == RESTART { .Restart { mode, window } } else { .Switch { mode, window } }
     }
-    simdeck.Job { platform, id: req.param(1) ?? "", action }
+    pursang.Job { platform, id: req.param(1) ?? "", action }
 }
 
 priv fn page_file(web_dir: str, name: str) -> Option<http.Response> needs { std.sys.Fs } {

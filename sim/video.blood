@@ -1,5 +1,5 @@
 /// The simulator's screen as H.264: its framebuffer goes to the Mac's encoder without a copy.
-namespace simdeck.sim
+namespace pursang.sim
 
 @derive(Copy, Eq, Show)
 pub enum Part { Description, Key, Delta }
@@ -93,8 +93,8 @@ pub fn Video.close(move v: Video) needs { Apple } {
     Apple.free(slot)
 }
 
-@c_fn("simdeck_frame_encoded")
-priv fn simdeck_frame_encoded(slot: u64, _frame: u64, status: i32, _flags: u32, sample: u64) {
+@c_fn("pursang_frame_encoded")
+priv fn pursang_frame_encoded(slot: u64, _frame: u64, status: i32, _flags: u32, sample: u64) {
     if status != 0 || sample == 0 { return }
     provide { Apple } {
         let kept = Apple.retain(sample)

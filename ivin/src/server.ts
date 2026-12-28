@@ -8,11 +8,11 @@ const NO_ARGS = { type: "object", properties: {}, additionalProperties: false }
 export const activate = defineServer((ctx) => {
   const deck = makeDeck(ctx)
 
-  ctx.methods.register<"simdeck.open">(
+  ctx.methods.register<"pursang.open">(
     "open",
     {
       description:
-        "Starts the simdeck server and returns at once { state: 'starting' }, { state: 'ready', url } or { state: 'failed', message }. Call it again until it is ready.",
+        "Starts the pursang server and returns at once { state: 'starting' }, { state: 'ready', url } or { state: 'failed', message }. Call it again until it is ready.",
       args: NO_ARGS,
     },
     (_args, { caller }) => {
@@ -21,11 +21,11 @@ export const activate = defineServer((ctx) => {
     },
   )
 
-  ctx.methods.register<"simdeck.show">(
+  ctx.methods.register<"pursang.show">(
     "show",
     {
       description:
-        "Opens simdeck beside the caller's session on a device's screen, starts the device if it is off, light by default, and waits until it is on. `device` is a name, or \"ios\" or \"android\" for the one that runs, else the user's usual one. A device that runs keeps its mode. Returns { platform, name, target }, `target` being the simulator's UDID or the emulator's adb serial.",
+        "Opens pursang beside the caller's session on a device's screen, starts the device if it is off, light by default, and waits until it is on. `device` is a name, or \"ios\" or \"android\" for the one that runs, else the user's usual one. A device that runs keeps its mode. Returns { platform, name, target }, `target` being the simulator's UDID or the emulator's adb serial.",
       args: {
         type: "object",
         properties: { device: { type: "string", minLength: 1 }, mode: { enum: ["light", "full"] } },
@@ -43,9 +43,9 @@ export const activate = defineServer((ctx) => {
     },
   )
 
-  ctx.methods.register<"simdeck.release">(
+  ctx.methods.register<"pursang.release">(
     "release",
-    { description: "Stops the simdeck server after 30 s, unless simdeck.open is called before; the devices keep running. Returns null.", args: NO_ARGS },
+    { description: "Stops the pursang server after 30 s, unless pursang.open is called before; the devices keep running. Returns null.", args: NO_ARGS },
     () => {
       deck.release()
       return null

@@ -1,9 +1,9 @@
 /// Carries a device's screen to the page. One WebSocket is one open screen: closing it stops the capture.
 ///
-/// An Android screen passes scrcpy's bytes through, video one way and input the other; an iOS one is in [[simdeck.server.ios]].
-namespace simdeck.server.screens
+/// An Android screen passes scrcpy's bytes through, video one way and input the other; an iOS one is in [[pursang.server.ios]].
+namespace pursang.server.screens
 
-const PROTOCOL: str = "simdeck."
+const PROTOCOL: str = "pursang."
 const HEAD_MAX: u64 = 8192
 const HEAD_LIMIT_S: i64 = 5
 const MESSAGE_MAX: u64 = 1 << 20
@@ -15,7 +15,7 @@ pub const BINARY: u8 = 0x2
 const CLOSE: u8 = 0x8
 
 pub struct Opening {
-    pub platform: simdeck.Platform
+    pub platform: pursang.Platform
     pub id: str
     pub key: str
     pub protocol: str
@@ -28,7 +28,7 @@ pub fn read_head(head: str, token: str) -> Option<Opening> {
     if words.len() != 3 || words[0] != "GET" { return .None }
     let path = words[1].split("/")
     if path.len() != 3 || !is_device_id(path[2]) { return .None }
-    let platform: simdeck.Platform = match path[1] {
+    let platform: pursang.Platform = match path[1] {
         "ios" => .Ios
         "android" => .Android
         _ => return .None
@@ -59,7 +59,7 @@ priv fn is_device_id(id: str) -> bool {
 }
 
 /// Answers pages one after the other, until `scope` is cancelled.
-pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, keyboard: simdeck.sim.Keyboard, scope_token: std.tasks.CancelToken) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, keyboard: pursang.sim.Keyboard, scope_token: std.tasks.CancelToken) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     while !scope_token.is_cancelled() {
         let page = try { std.sys.Net.accept(listener)? } catch { std.sys.IoError { .. } => {
             // Too many open files, for one: accepting again at once would spin.
@@ -67,13 +67,13 @@ pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, keyboard: simdeck.
             continue
         } }
         answer(page, token, tools_dir, keyboard) catch {
-            std.sys.IoError { .. } | std.tasks.Timeout {} | std.Malformed { .. } => std.sys.Stdio.eprintln("simdeck: a screen's connection was cut")
+            std.sys.IoError { .. } | std.tasks.Timeout {} | std.Malformed { .. } => std.sys.Stdio.eprintln("pursang: a screen's connection was cut")
         }
         std.sys.Net.close_quiet(move page)
     }
 }
 
-priv fn answer(page: std.os.Fd, token: str, tools_dir: str, keyboard: simdeck.sim.Keyboard) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout, std.Malformed } {
+priv fn answer(page: std.os.Fd, token: str, tools_dir: str, keyboard: pursang.sim.Keyboard) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout, std.Malformed } {
     let .Some(opening) = read_head(receive_head(page)?, token) else {
         std.sys.Net.send(page, std.bytes.of_str("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))?
         return
@@ -82,23 +82,23 @@ priv fn answer(page: std.os.Fd, token: str, tools_dir: str, keyboard: simdeck.si
     std.sys.Net.send(page, std.bytes.of_str("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\nSec-WebSocket-Protocol: ${opening.protocol}\r\n\r\n"))?
     let why = try {
         match opening.platform {
-            .Ios => simdeck.server.ios.show(page, opening.id, keyboard)?
+            .Ios => pursang.server.ios.show(page, opening.id, keyboard)?
             .Android => show_android(page, opening.id, tools_dir)?
         }
         return
     } catch {
-        simdeck.ToolError { message, .. } => message
-        simdeck.sim.SimError { why } => why
+        pursang.ToolError { message, .. } => message
+        pursang.sim.SimError { why } => why
         e => fail e
     }
     say_error(page, why)?
     say_goodbye(page)?
 }
 
-priv fn show_android(page: std.os.Fd, id: str, tools_dir: str) needs { simdeck.Tools, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, simdeck.ToolError } {
-    let started = simdeck.Tools.run(["$tools_dir/android-screen.sh", id.clone()], OPEN_LIMIT_S)?
+priv fn show_android(page: std.os.Fd, id: str, tools_dir: str) needs { pursang.Tools, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, pursang.ToolError } {
+    let started = pursang.Tools.run(["$tools_dir/android-screen.sh", id.clone()], OPEN_LIMIT_S)?
     let lines = started.lines()
-    defer { let _ = simdeck.Tools.run(["kill", lines[0].clone()], simdeck.READ_LIMIT_S) ?? "" }
+    defer { let _ = pursang.Tools.run(["kill", lines[0].clone()], pursang.READ_LIMIT_S) ?? "" }
     if lines.len() < 2 { return }
     pass_scrcpy(page, std.num.parse_u64(lines[1]) ?? 0)?
 }

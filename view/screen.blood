@@ -1,5 +1,5 @@
 /// The page that shows one device's screen.
-namespace simdeck.view
+namespace pursang.view
 
 /// The slot the host covers with the device's picture.
 pub const SCREEN_SLOT: u32 = 1
@@ -9,7 +9,7 @@ const FOOT_H: f32 = 68.0
 // What the tabs, the bar, the buttons and the frame take of the window's height.
 const AROUND_PICTURE: f32 = 182.0
 
-fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+fn screen_page(mut v: ui.View<Msg>, d: pursang.Device, s: State) {
     v.row("bar", ui.Box { h: px(54.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(SIDE - 6.0, 0.0) }) { mut v =>
         round(mut v, "close", .Leave, "Devices", 36.0, .Clear, .CloseScreen)
         labels(mut v, d, 15.0)
@@ -48,7 +48,7 @@ fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
 }
 
 // Android puts its clock in the corner, and iPads and phones with a home button have nearly square ones. `web/page/screen.js` has the same.
-priv fn corner_of(size: ui.Size, platform: simdeck.Platform) -> f32 {
+priv fn corner_of(size: ui.Size, platform: pursang.Platform) -> f32 {
     let (short, long) = (size.w.min(size.h), size.w.max(size.h))
     short * if long / short < 1.9 { 0.03 } else if platform is .Android { 0.045 } else { 0.13 }
 }

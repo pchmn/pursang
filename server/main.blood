@@ -1,29 +1,29 @@
-namespace simdeck.server
+namespace pursang.server
 
 pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
-    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory, simdeck.sim.Apple, simdeck.sim.Kit } {
-        let token = std.sys.Env.var("SIMDECK_TOKEN") ?? new_token()?
-        let port = std.num.parse_u64(std.sys.Env.var("SIMDECK_PORT") ?? "0") ?? 0
-        let avd_dir = simdeck.android.avd_dir()
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, pursang.Tools.Live, pursang.Deck.Memory, pursang.sim.Apple, pursang.sim.Kit } {
+        let token = std.sys.Env.var("PURSANG_TOKEN") ?? new_token()?
+        let port = std.num.parse_u64(std.sys.Env.var("PURSANG_PORT") ?? "0") ?? 0
+        let avd_dir = pursang.android.avd_dir()
         let listener = http.listen(port.to_u16())?
         defer { std.sys.Net.close(move listener) ?? () }
         let screens_listener = http.listen(0)?
         defer { std.sys.Net.close(move screens_listener) ?? () }
         let screens_port = std.sys.Net.local_port(screens_listener)?
-        let tools_dir = std.sys.Env.var("SIMDECK_TOOLS") ?? ""
-        let keyboard = simdeck.sim.keyboard()
+        let tools_dir = std.sys.Env.var("PURSANG_TOOLS") ?? ""
+        let keyboard = pursang.sim.keyboard()
         let signals = std.sys.Signals.open([.Int, .Term])?
         defer signals.close() ?? ()
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
-        provide { Api.App(token.clone(), std.sys.Env.var("SIMDECK_WEB") ?? "", screens_port) } {
+        provide { Api.App(token.clone(), std.sys.Env.var("PURSANG_WEB") ?? "", screens_port) } {
             scope {
-                let a = fork { simdeck.work(avd_dir, tools_dir) }
-                let b = fork { simdeck.work(avd_dir, tools_dir) }
-                let c = fork { simdeck.work(avd_dir, tools_dir) }
-                let d = fork { simdeck.keep_reading(avd_dir) }
-                let e = fork { simdeck.keep_reading(avd_dir) }
-                simdeck.Deck.want(.Ios)
-                simdeck.Deck.want(.Android)
+                let a = fork { pursang.work(avd_dir, tools_dir) }
+                let b = fork { pursang.work(avd_dir, tools_dir) }
+                let c = fork { pursang.work(avd_dir, tools_dir) }
+                let d = fork { pursang.keep_reading(avd_dir) }
+                let e = fork { pursang.keep_reading(avd_dir) }
+                pursang.Deck.want(.Ios)
+                pursang.Deck.want(.Android)
                 // One fork is one screen open at a time.
                 let failure = scope {
                     let stop = std.tasks.scope_token()
@@ -35,8 +35,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                         http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
                         ""
                     } catch {
-                        std.sys.IoError { .. } => "simdeck: the server stopped on a network error"
-                        e => "simdeck: $e"
+                        std.sys.IoError { .. } => "pursang: the server stopped on a network error"
+                        e => "pursang: $e"
                     }
                     stop.cancel()
                     std.tasks.Task.join_ok(move s1)
@@ -46,7 +46,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                     ended
                 }
                 // Before any failure leaves the scope, which would wait for the workers for ever.
-                simdeck.Deck.close()
+                pursang.Deck.close()
                 std.tasks.Task.join_ok(move a)
                 std.tasks.Task.join_ok(move b)
                 std.tasks.Task.join_ok(move c)

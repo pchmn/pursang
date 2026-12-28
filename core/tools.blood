@@ -1,11 +1,11 @@
-namespace simdeck
+namespace pursang
 
 pub struct ToolError {
     pub tool: str
     pub message: str
 }
 
-/// Runs the external programs simdeck drives.
+/// Runs the external programs pursang drives.
 pub shareable service Tools {
     /// `limit_s` is how long the program may take before it is killed.
     fn run(argv: Vec<str>, limit_s: u64) -> str fails { ToolError }

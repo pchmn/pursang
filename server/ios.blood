@@ -1,5 +1,5 @@
 /// An iOS screen: the simulator's frames to the page, the page's touches and keys to the simulator.
-namespace simdeck.server.ios
+namespace pursang.server.ios
 
 // Shift, Option and Cmd follow it.
 const CONTROL: u32 = 0xe0
@@ -11,7 +11,7 @@ const OPEN_TRIES: u64 = 50
 /// What a page asks in a binary message.
 @derive(Copy, Eq, Show)
 pub enum Asked {
-    Touch { phase: simdeck.sim.Phase, x: f64, y: f64, edge: u32 }
+    Touch { phase: pursang.sim.Phase, x: f64, y: f64, edge: u32 }
     Key { down: bool, usage: u32 }
     Home
     /// `held` has a bit each for Ctrl, Shift, Option and Cmd, down with the key that makes `char`; without any, `char` is typed.
@@ -23,7 +23,7 @@ pub fn read_asked(bytes: [u8]) -> Option<Asked> {
     match bytes[0] {
         1 => {
             if bytes.len() != 7 { return .None }
-            let phase: simdeck.sim.Phase = match bytes[1] { 0 => .Down, 1 => .Move, 2 => .Up, _ => return .None }
+            let phase: pursang.sim.Phase = match bytes[1] { 0 => .Down, 1 => .Move, 2 => .Up, _ => return .None }
             .Some(Asked.Touch { phase, edge: bytes[2].to_u32(), x: part_at(bytes, 3), y: part_at(bytes, 5) })
         }
         2 => if bytes.len() == 3 { .Some(Asked.Key { down: bytes[1] == 1, usage: bytes[2].to_u32() }) } else { .None }
@@ -41,15 +41,15 @@ pub fn read_asked(bytes: [u8]) -> Option<Asked> {
 priv fn part_at(bytes: [u8], at: u64) -> f64 { std.bytes.load_u16_be(bytes, at).to_f64() / 65535.0 }
 
 /// Shows the simulator until the page closes or the simulator stops.
-pub fn show(page: std.os.Fd, id: str, keyboard: simdeck.sim.Keyboard) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, simdeck.ToolError, simdeck.sim.SimError } {
-    let developer_dir = simdeck.Tools.run(["xcode-select", "-p"], simdeck.READ_LIMIT_S)?.trim()
-    let simulator = simdeck.sim.open(id, developer_dir)?
+pub fn show(page: std.os.Fd, id: str, keyboard: pursang.sim.Keyboard) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, pursang.ToolError, pursang.sim.SimError } {
+    let developer_dir = pursang.Tools.run(["xcode-select", "-p"], pursang.READ_LIMIT_S)?.trim()
+    let simulator = pursang.sim.open(id, developer_dir)?
     defer simulator.close()
     let input = simulator.input()?
     defer input.close()
     scope {
         let pump = fork { try send_video(page, simulator, keyboard) }
-        let heard = try simdeck.server.screens.listen(page, { text, bytes => {
+        let heard = try pursang.server.screens.listen(page, { text, bytes => {
             if text { paste(id, bytes, mut input) } else if read_asked(bytes) is .Some(asked) { obey(id, asked, keyboard, mut input) }
             .Ok(())
         } })
@@ -58,31 +58,31 @@ pub fn show(page: std.os.Fd, id: str, keyboard: simdeck.sim.Keyboard) needs { si
     }
 }
 
-priv fn first_video(simulator: simdeck.sim.Simulator) -> simdeck.sim.Video needs { simdeck.sim.Apple, std.tasks.Tasks } fails { simdeck.sim.SimError, std.tasks.Cancelled } {
+priv fn first_video(simulator: pursang.sim.Simulator) -> pursang.sim.Video needs { pursang.sim.Apple, std.tasks.Tasks } fails { pursang.sim.SimError, std.tasks.Cancelled } {
     for _ in 0..OPEN_TRIES {
         if simulator.booted() {
             if (try simulator.video()) is .Ok(video) { return video }
         }
         std.tasks.sleep(std.time.millis(200))?
     }
-    if !simulator.booted() { fail simdeck.sim.SimError { why: "this simulator is not running" } }
+    if !simulator.booted() { fail pursang.sim.SimError { why: "this simulator is not running" } }
     simulator.video()?
 }
 
 // The only writer on the page's connection: two would mix their messages.
-priv fn send_video(page: std.os.Fd, simulator: simdeck.sim.Simulator, keyboard: simdeck.sim.Keyboard) needs { simdeck.sim.Apple, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+priv fn send_video(page: std.os.Fd, simulator: pursang.sim.Simulator, keyboard: pursang.sim.Keyboard) needs { pursang.sim.Apple, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     try { film(page, simulator, keyboard)? } catch {
-        simdeck.sim.SimError { why } => simdeck.server.screens.say_error(page, why)?
+        pursang.sim.SimError { why } => pursang.server.screens.say_error(page, why)?
         // The page left first.
         std.tasks.Cancelled { .. } => return
         e => fail e
     }
-    simdeck.server.screens.say_goodbye(page)?
+    pursang.server.screens.say_goodbye(page)?
 }
 
-priv fn film(page: std.os.Fd, simulator: simdeck.sim.Simulator, keyboard: simdeck.sim.Keyboard) needs { simdeck.sim.Apple, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, simdeck.sim.SimError, std.tasks.Cancelled } {
+priv fn film(page: std.os.Fd, simulator: pursang.sim.Simulator, keyboard: pursang.sim.Keyboard) needs { pursang.sim.Apple, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, pursang.sim.SimError, std.tasks.Cancelled } {
     let video = first_video(simulator)?
-    defer simdeck.sim.Video.close(move video)
+    defer pursang.sim.Video.close(move video)
     simulator.use_language(keyboard.language)
     let turn: u64 = 0
     loop {
@@ -96,7 +96,7 @@ priv fn film(page: std.os.Fd, simulator: simdeck.sim.Simulator, keyboard: simdec
             for (part, bytes) in video.frame()? {
                 let message: Vec<u8> = [match part { .Description => 1, .Key => 2, .Delta => 3 }]
                 message.append_cloned(bytes)
-                std.sys.Net.send(page, http.ws_encode_frame(true, simdeck.server.screens.BINARY, message, .None))?
+                std.sys.Net.send(page, http.ws_encode_frame(true, pursang.server.screens.BINARY, message, .None))?
             }
         }
         let spent = std.sys.Clock.now() - began
@@ -104,11 +104,11 @@ priv fn film(page: std.os.Fd, simulator: simdeck.sim.Simulator, keyboard: simdec
     }
 }
 
-priv fn obey(id: str, asked: Asked, keyboard: simdeck.sim.Keyboard, mut input: simdeck.sim.Input) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Stdio, std.sys.Clock } {
+priv fn obey(id: str, asked: Asked, keyboard: pursang.sim.Keyboard, mut input: pursang.sim.Input) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Stdio, std.sys.Clock } {
     match asked {
         .Touch { phase, x, y, edge } => input.touch(phase, x, y, edge)
         .Key { down, usage } => input.key(down, usage)
-        .Home => simdeck.sim.go_home(id)
+        .Home => pursang.sim.go_home(id)
         .Char { char, held: 0 } => input.type_text(id, std.text.from_scalar(char), keyboard)
         .Char { char, held } => {
             let keys: Vec<u32> = []
@@ -118,7 +118,7 @@ priv fn obey(id: str, asked: Asked, keyboard: simdeck.sim.Keyboard, mut input: s
     }
 }
 
-priv fn paste(id: str, text: [u8], mut input: simdeck.sim.Input) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Stdio, std.sys.Clock } {
+priv fn paste(id: str, text: [u8], mut input: pursang.sim.Input) needs { pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Stdio, std.sys.Clock } {
     let clean = try { std.text.from_utf8_slice(text)?.clone() } catch { std.Malformed { .. } => return }
     input.paste_text(id, clean)
 }

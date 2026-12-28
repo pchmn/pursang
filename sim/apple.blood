@@ -1,5 +1,5 @@
-/// What simdeck calls in macOS and in Xcode. Every object is its address, 0 being nil.
-namespace simdeck.sim
+/// What pursang calls in macOS and in Xcode. Every object is its address, 0 being nil.
+namespace pursang.sim
 
 @repr(C) @derive(Copy)
 pub struct Point { x: f64, y: f64 }
@@ -44,7 +44,7 @@ pub shareable extern service Apple {
         allocator: u64, width: i32, height: i32, codec: u32, specification: u64, attributes: u64, data_allocator: u64,
         encoded: std.ffi.CFn<fn(u64, u64, i32, u32, u64) -> ()>, context: u64, mut out: u64,
     ) -> i32 = "VTCompressionSessionCreate"
-    @c_symbol("simdeck_frame_encoded")
+    @c_symbol("pursang_frame_encoded")
     fn encoded() -> std.ffi.CFn<fn(u64, u64, i32, u32, u64) -> ()>
     fn set_property(encoder: u64, key: u64, value: u64) -> i32 = "VTSessionSetProperty"
     fn encode(encoder: u64, picture: u64, move at: Time, move duration: Time, options: u64, frame: u64, flags: u64) -> i32 = "VTCompressionSessionEncodeFrame"
@@ -56,7 +56,7 @@ pub shareable extern service Apple {
     fn fill_block(@ptr from: [u8], block: u64, at: u64, length: u64) -> i32 = "CMBlockBufferReplaceDataBytes"
     fn make_sample(allocator: u64, data: u64, format: u64, samples: i64, timings: i64, timing: u64, sizes: i64, size: u64, mut out: u64) -> i32 = "CMSampleBufferCreateReady"
     fn open_decoder(allocator: u64, format: u64, specification: u64, attributes: u64, decoded: Decoded, mut out: u64) -> i32 = "VTDecompressionSessionCreate"
-    @c_symbol("simdeck_frame_decoded")
+    @c_symbol("pursang_frame_decoded")
     fn decoded() -> std.ffi.CFn<fn(u64, u64, i32, u32, u64, u64, u64) -> ()>
     fn decode(decoder: u64, sample: u64, flags: u32, frame: u64, info: u64) -> i32 = "VTDecompressionSessionDecodeFrame"
     fn stop_decoder(decoder: u64) = "VTDecompressionSessionInvalidate"

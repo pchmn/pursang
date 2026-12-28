@@ -4,10 +4,10 @@ export function OpenCommand({ notify }: { readonly notify: (options: NotifyOptio
   const sessionId = useSelectedSessionId()
   const openView = useOpenView()
   useCommandHandler(
-    "simdeck.open",
+    "pursang.open",
     () => {
       if (sessionId === null) return
-      void openView(sessionId, "simdeck/devices", {}).then((failure) => failure && notify({ message: failure.text }))
+      void openView(sessionId, "pursang/devices", {}).then((failure) => failure && notify({ message: failure.text }))
     },
     sessionId !== null,
   )

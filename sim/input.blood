@@ -1,5 +1,5 @@
 /// Touches and keys, as Simulator.app sends them up to Xcode 26.
-namespace simdeck.sim
+namespace pursang.sim
 
 @derive(Copy, Eq, Show)
 pub enum Phase { Down, Move, Up }
@@ -24,7 +24,7 @@ pub fn Simulator.input(s: Simulator) -> Input needs { Apple } fails { SimError }
     let made = ask(Apple.class(c"_TtC12SimulatorKit24SimDeviceLegacyHIDClient"), c"alloc")
     let client = ask_2(made, c"initWithDevice:error:", s.device, 0)
     if s.kit == 0 || touch_message == 0 || key_message == 0 || client == 0 {
-        fail SimError { why: "this Xcode does not take touches from simdeck" }
+        fail SimError { why: "this Xcode does not take touches from pursang" }
     }
     Input { client, touch_message, key_message, touch: .None, held: [] }
 }

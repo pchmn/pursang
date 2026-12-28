@@ -12,7 +12,7 @@ export const useHoldDeck = (): ViewLive => {
     openViews += 1
     return () => {
       openViews -= 1
-      if (openViews === 0) void call("simdeck.release", {})
+      if (openViews === 0) void call("pursang.release", {})
     }
   }, [call])
   return LIVE

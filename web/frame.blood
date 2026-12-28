@@ -1,15 +1,15 @@
 /// The exports the page's JavaScript calls. Blood imports nothing: the page does the requests.
-namespace simdeck.web
+namespace pursang.web
 
 struct State {
-    model: simdeck.view.State
-    surface: ui.web.Surface<simdeck.view.Msg>
+    model: pursang.view.State
+    surface: ui.web.Surface<pursang.view.Msg>
 }
 
-priv fn draw(s: simdeck.view.State, mut v: ui.View<simdeck.view.Msg>) { simdeck.view.draw(s, mut v) }
+priv fn draw(s: pursang.view.State, mut v: ui.View<pursang.view.Msg>) { pursang.view.draw(s, mut v) }
 
-priv fn on(mut s: simdeck.view.State, move msg: simdeck.view.Msg, move cmds: ui.Cmds<simdeck.view.Msg>) -> ui.Cmds<simdeck.view.Msg> {
-    simdeck.view.on(mut s, move msg, mut cmds)
+priv fn on(mut s: pursang.view.State, move msg: pursang.view.Msg, move cmds: ui.Cmds<pursang.view.Msg>) -> ui.Cmds<pursang.view.Msg> {
+    pursang.view.on(mut s, move msg, mut cmds)
     move cmds
 }
 
@@ -18,7 +18,7 @@ priv fn on(mut s: simdeck.view.State, move msg: simdeck.view.Msg, move cmds: ui.
 pub fn load_listing(handle: u64, json: [u8]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    let listing = try { std.json.decode<simdeck.Listing>(std.text.from_utf8_slice(json)?)? } catch { std.Malformed { .. } | std.json.Bad { .. } => return false }
+    let listing = try { std.json.decode<pursang.Listing>(std.text.from_utf8_slice(json)?)? } catch { std.Malformed { .. } | std.json.Bad { .. } => return false }
     s.model.notice = .None
     s.model.take_listing(move listing)
     s.surface.win.invalidate()
@@ -35,7 +35,7 @@ pub fn show_notice(handle: u64, text: [u8]) -> bool {
 }
 
 @derive(std.Json)
-priv struct Ask { path: str, mode: Option<simdeck.Mode>, window: bool }
+priv struct Ask { path: str, mode: Option<pursang.Mode>, window: bool }
 
 /// Writes the oldest job as the request to send, and answers its length, or 0 when none is left.
 @export("take_job")
@@ -44,7 +44,7 @@ pub fn take_job(handle: u64, mut out: [u8]) -> u32 {
     defer { std.hot.box_put<State>(handle, move s) }
     let .Some(job) = s.model.take_job() else { return 0u32 }
     let platform = if job.platform is .Ios { "ios" } else { "android" }
-    let (verb, mode, window): (str, Option<simdeck.Mode>, bool) = match job.action {
+    let (verb, mode, window): (str, Option<pursang.Mode>, bool) = match job.action {
         .Start { mode, window } => ("start", .Some(mode), window)
         .Switch { mode, window } => ("switch", .Some(mode), window)
         .Restart { mode, window } => ("restart", .Some(mode), window)
@@ -54,7 +54,7 @@ pub fn take_job(handle: u64, mut out: [u8]) -> u32 {
 }
 
 @derive(std.Json)
-priv struct Live { platform: simdeck.Platform, id: str, shown: bool }
+priv struct Live { platform: pursang.Platform, id: str, shown: bool }
 
 /// Writes the open screens, shown or not, and answers their length.
 @export("live_screens")
@@ -62,7 +62,7 @@ pub fn live_screens(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
     let live: Vec<Live> = []
-    for platform in [simdeck.Platform.Ios, simdeck.Platform.Android] {
+    for platform in [pursang.Platform.Ios, pursang.Platform.Android] {
         if s.model.live_screen_of(platform) is .Some(screen) { live.push(Live { platform, id: screen.id.clone(), shown: platform == s.model.shown }) }
     }
     write_json(mut out, std.json.encode(live))
@@ -73,7 +73,7 @@ pub fn live_screens(handle: u64, mut out: [u8]) -> u32 {
 pub fn open_screen(handle: u64, json: [u8]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    let device = try { std.json.decode<simdeck.DeviceRef>(std.text.from_utf8_slice(json)?)? } catch { std.Malformed { .. } | std.json.Bad { .. } => return false }
+    let device = try { std.json.decode<pursang.DeviceRef>(std.text.from_utf8_slice(json)?)? } catch { std.Malformed { .. } | std.json.Bad { .. } => return false }
     s.model.open_screen(device.platform, device.id)
     s.surface.win.invalidate()
     true
@@ -107,8 +107,8 @@ priv fn write_json(mut out: [u8], json: str) -> u32 {
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     std.hot.box_new<State>(State {
-        model: simdeck.view.State { has_screens: true, window: false }
-        surface: ui.web.Surface.open<simdeck.view.Msg>(width, height, reduced)
+        model: pursang.view.State { has_screens: true, window: false }
+        surface: ui.web.Surface.open<pursang.view.Msg>(width, height, reduced)
     })
 }
 

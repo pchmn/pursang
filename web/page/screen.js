@@ -73,7 +73,7 @@ export function openScreen({ relay, token, platform, id, onPicture, onClosed }) 
     },
   }
 
-  const socket = new WebSocket(`${relay}/${platform}/${encodeURIComponent(id)}`, [`simdeck.${token}`])
+  const socket = new WebSocket(`${relay}/${platform}/${encodeURIComponent(id)}`, [`pursang.${token}`])
   socket.binaryType = 'arraybuffer'
   abort.signal.addEventListener('abort', () => socket.close())
   const device = (platform === 'ios' ? iosDevice : androidDevice)({ socket, video, signal: abort.signal, fail: end })

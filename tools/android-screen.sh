@@ -4,7 +4,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 server=$PPID
 version=4.0
-remote=/data/local/tmp/simdeck-scrcpy.jar
+remote=/data/local/tmp/pursang-scrcpy.jar
 
 . "$here/find-emulator.sh"
 serial=$(find_emulator "$1")

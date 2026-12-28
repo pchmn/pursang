@@ -1,5 +1,5 @@
 /// Starts an emulator again from the state it saved when it last stopped.
-namespace simdeck.resume
+namespace pursang.resume
 
 /// The emulator's options for `avd` when its last session saved its state on leaving, else none.
 pub fn saved_options(folder: str) -> Vec<str> needs { std.sys.Fs } {
@@ -15,12 +15,12 @@ pub fn saved_options(folder: str) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// The command that brings the saved state back, or None when it does not fit this start.
-pub fn command(avd: simdeck.android.Avd, mode: simdeck.Mode, window: bool, tools_dir: str) -> Option<Vec<str>> {
+pub fn command(avd: pursang.android.Avd, mode: pursang.Mode, window: bool, tools_dir: str) -> Option<Vec<str>> {
     let saved = avd.saved_options
     if tools_dir.is_empty() || value_of(saved, "-avd") != .Some(avd.name.clone()) { return .None }
     // Neither can change on a resumed guest.
     if saved.contains("-lowram") != (mode is .Light) { return .None }
-    if value_of(saved, "-memory") != .Some("${simdeck.avd_memory(mode, avd.ram_mb)}") { return .None }
+    if value_of(saved, "-memory") != .Some("${pursang.avd_memory(mode, avd.ram_mb)}") { return .None }
     let argv: Vec<str> = ["$tools_dir/android-resume.sh", avd.name.clone()]
     let skip = false
     for word in saved {

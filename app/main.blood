@@ -1,26 +1,26 @@
-namespace simdeck.app
+namespace pursang.app
 
 pub fn main() -> u8 {
     provide { std.Unsafe } {
-        provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory, Stage.Memory, simdeck.sim.Apple, simdeck.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } { run() }
+        provide { std.sys.Host, std.tasks.PoolTasks, pursang.Tools.Live, pursang.Deck.Memory, Stage.Memory, pursang.sim.Apple, pursang.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } { run() }
     }
 }
 
 const READ_EVERY_NS: u64 = 3_000_000_000
 
-priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, simdeck.Tools, simdeck.Deck, Stage, simdeck.sim.Apple, simdeck.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } {
-    let avd_dir = simdeck.android.avd_dir()
-    let tools_dir = std.sys.Env.var("SIMDECK_TOOLS") ?? ""
+priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, pursang.Tools, pursang.Deck, Stage, pursang.sim.Apple, pursang.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } {
+    let avd_dir = pursang.android.avd_dir()
+    let tools_dir = std.sys.Env.var("PURSANG_TOOLS") ?? ""
     scope {
-        let a = fork { simdeck.work(avd_dir, tools_dir) }
-        let b = fork { simdeck.work(avd_dir, tools_dir) }
-        let c = fork { simdeck.keep_reading(avd_dir) }
-        let d = fork { simdeck.keep_reading(avd_dir) }
+        let a = fork { pursang.work(avd_dir, tools_dir) }
+        let b = fork { pursang.work(avd_dir, tools_dir) }
+        let c = fork { pursang.keep_reading(avd_dir) }
+        let d = fork { pursang.keep_reading(avd_dir) }
         let e = fork { hold_screens(.Ios, tools_dir) }
         let f = fork { hold_screens(.Android, tools_dir) }
         show()
         Stage.close()
-        simdeck.Deck.close()
+        pursang.Deck.close()
         std.tasks.Task.join_ok(move a)
         std.tasks.Task.join_ok(move b)
         std.tasks.Task.join_ok(move c)
@@ -31,16 +31,16 @@ priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, simdeck.Tools, simdec
     }
 }
 
-priv fn show() needs { std.sys.Env, simdeck.Deck, Stage, simdeck.sim.Apple, ui.WindowHost, ui.MacUnsafeHost } {
+priv fn show() needs { std.sys.Env, pursang.Deck, Stage, pursang.sim.Apple, ui.WindowHost, ui.MacUnsafeHost } {
     let spec = ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size { w: 440.0, h: 820.0 }, min: .Some(ui.app.Size { w: 340.0, h: 260.0 }) }
         theme: .Dark
     }
-    let state = simdeck.view.State { top: 28.0, has_screens: true, window: false }
-    let r = ui.app.Runner.open<ui.app.Main, simdeck.view.Msg>()
+    let state = pursang.view.State { top: 28.0, has_screens: true, window: false }
+    let r = ui.app.Runner.open<ui.app.Main, pursang.view.Msg>()
     defer r.close()
-    r.font(simdeck.view.TITLES, ".AppleSystemUIFont", 3)
-    if std.sys.Env.var("SIMDECK_FONTS") is .Some(dir) { r.font(simdeck.view.TITLES, "$dir/titles.ttf") }
+    r.font(pursang.view.TITLES, ".AppleSystemUIFont", 3)
+    if std.sys.Env.var("PURSANG_FONTS") is .Some(dir) { r.font(pursang.view.TITLES, "$dir/titles.ttf") }
     // How long the window waits before it looks at the deck again, which cannot wake it.
     r.set_idle_wait_ms(250)
     let read_at: u64 = 0
@@ -50,18 +50,18 @@ priv fn show() needs { std.sys.Env, simdeck.Deck, Stage, simdeck.sim.Apple, ui.W
     defer android.forget()
     while r.next(
         mut state,
-        { _s, mut sh => sh.window_with(ui.app.MAIN, "simdeck", spec) },
-        { _id, s, mut v => simdeck.view.draw(s, mut v) },
-        { mut s, move m, mut cmds => simdeck.view.on(mut s, move m, mut cmds) },
+        { _s, mut sh => sh.window_with(ui.app.MAIN, "Pursang", spec) },
+        { _id, s, mut v => pursang.view.draw(s, mut v) },
+        { mut s, move m, mut cmds => pursang.view.on(mut s, move m, mut cmds) },
     ) {
-        while state.take_job() is .Some(job) { let _ = simdeck.Deck.submit(move job) }
+        while state.take_job() is .Some(job) { let _ = pursang.Deck.submit(move job) }
         let now = std.perf.now_ns()
         if read_at == 0 || now - read_at > READ_EVERY_NS {
             read_at = now
-            simdeck.Deck.want(.Ios)
-            simdeck.Deck.want(.Android)
+            pursang.Deck.want(.Ios)
+            pursang.Deck.want(.Android)
         }
-        let listing = simdeck.Deck.listing()
+        let listing = pursang.Deck.listing()
         if listing != state.listing {
             state.take_listing(move listing)
             r.invalidate_all()

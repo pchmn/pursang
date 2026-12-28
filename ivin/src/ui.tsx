@@ -7,7 +7,7 @@ import { PhoneIcon } from "./ui/PhoneIcon.tsx"
 
 export const activate = defineUi((ctx) => {
   ctx.views.register("devices", { component: DeckView, useLive: useHoldDeck, icon: () => <PhoneIcon /> })
-  ctx.commands.register("simdeck.open", { title: "Open simdeck" })
+  ctx.commands.register("pursang.open", { title: "Open Pursang" })
   ctx.slots.add("window.overlay", () => <OpenCommand notify={ctx.notify} />, { name: "commands" })
-  ctx.sessionActions.add({ title: "simdeck", icon: PhoneIcon, command: "simdeck.open" })
+  ctx.sessionActions.add({ title: "Pursang", icon: PhoneIcon, command: "pursang.open" })
 })

@@ -1,20 +1,20 @@
-namespace simdeck.app.tests
+namespace pursang.app.tests
 
 test "a touch, a key and a text are written as scrcpy reads them" {
     let size = (101u32, 201u32)
-    let down = simdeck.app.scrcpy.touch(.Down, 0.5, 1.0, size)
+    let down = pursang.app.scrcpy.touch(.Down, 0.5, 1.0, size)
     assert down.len() == 32
     assert down[0] == 2 && down[1] == 0 && down[13] == 50 && down[17] == 200 && down[19] == 101 && down[21] == 201 && down[22] == 0xff
-    assert simdeck.app.scrcpy.scroll(0.0, 0.0, 0.0, 1.0, size).len() == 21
-    assert simdeck.app.scrcpy.press(3, 0).len() == 28
-    assert simdeck.app.scrcpy.text("a") == [1, 0, 0, 0, 1, 0x61]
-    assert simdeck.app.scrcpy.text("é")[0] == 1
-    assert simdeck.app.scrcpy.text("🚀")[0] == 9
+    assert pursang.app.scrcpy.scroll(0.0, 0.0, 0.0, 1.0, size).len() == 21
+    assert pursang.app.scrcpy.press(3, 0).len() == 28
+    assert pursang.app.scrcpy.text("a") == [1, 0, 0, 0, 1, 0x61]
+    assert pursang.app.scrcpy.text("é")[0] == 1
+    assert pursang.app.scrcpy.text("🚀")[0] == 9
 }
 
 test "a wheel drags a finger, lifts it out of room, and lets go once idle" {
     let ms: u64 = 1_000_000
-    let wheel = simdeck.app.wheel.Wheel { anchor: (0.5, 0.5), left: (0.0, 0.0) }
+    let wheel = pursang.app.wheel.Wheel { anchor: (0.5, 0.5), left: (0.0, 0.0) }
     wheel.scroll(0.5, 0.5, 0.0, 0.6, 1000 * ms)
     assert wheel.step(1000 * ms)[0].phase is .Down
     let moves = wheel.step(1020 * ms)

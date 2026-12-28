@@ -1,5 +1,5 @@
 /// Colours, type and the small parts the pages are made of.
-namespace simdeck.view
+namespace pursang.view
 
 /// The face of titles, which the host registers.
 pub const TITLES: u8 = 16
@@ -111,7 +111,7 @@ fn pill(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, tone: Tone, mov
 }
 
 /// A device in small, its screen lit while it runs.
-fn glyph(mut v: ui.View<Msg>, d: simdeck.Device, lit: bool, h: f32) {
+fn glyph(mut v: ui.View<Msg>, d: pursang.Device, lit: bool, h: f32) {
     let wide = d.name.contains("iPad") || d.name.contains("Tablet")
     let w = h * if wide { 0.74 } else { 0.5 }
     let base = ui.Style { radius: h * if wide { 0.1 } else { 0.14 }, border_w: 1.5, border: .Some(if lit { ink(BRIGHT) } else { white(0.34) }) }

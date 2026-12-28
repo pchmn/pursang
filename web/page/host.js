@@ -917,7 +917,7 @@ export async function start(opts = {}) {
 
   function paint(frame) {
     lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels })
-    // simdeck: page.js covers a slot with the device's picture.
+    // pursang: page.js covers a slot with the device's picture.
     teardown.onFrame?.(frame)
   }
 
@@ -1253,7 +1253,7 @@ export async function start(opts = {}) {
     if (!showShapes) applyShapesVis()
     if (!showLabels) applyLabelsVis()
     resize()
-    // simdeck: page.js reaches the surface through these.
+    // pursang: page.js reaches the surface through these.
     teardown.ui = ui
     teardown.redraw = () => send()
     return teardown

@@ -1,13 +1,13 @@
 /// What passes between the window, on the main thread, and the tasks that hold the open screens, one per platform.
-namespace simdeck.app
+namespace pursang.app
 
 pub enum Ask {
     /// `turn` numbers the opening: what an earlier one still says is dropped.
-    Open { turn: u64, screen: simdeck.view.Screen, keyboard: simdeck.sim.Keyboard }
+    Open { turn: u64, screen: pursang.view.Screen, keyboard: pursang.sim.Keyboard }
     Leave
     /// `size` is the picture's, in pixels.
-    Input { input: simdeck.view.Input, size: (u32, u32) }
-    Press { button: simdeck.view.Button }
+    Input { input: pursang.view.Input, size: (u32, u32) }
+    Press { button: pursang.view.Button }
 }
 
 @derive(Copy, Eq)
@@ -20,15 +20,15 @@ pub enum News {
 }
 
 pub shareable service Stage {
-    fn ask(platform: simdeck.Platform, move ask: Ask)
+    fn ask(platform: pursang.Platform, move ask: Ask)
     /// Waits for the next ask; None once closed.
-    fn next(platform: simdeck.Platform) -> Option<Ask>
+    fn next(platform: pursang.Platform) -> Option<Ask>
     /// The next ask if one comes within `ns`.
-    fn next_within(platform: simdeck.Platform, ns: u64) -> Option<Ask>
+    fn next_within(platform: pursang.Platform, ns: u64) -> Option<Ask>
     fn closed() -> bool
     /// Replaces the news not yet taken, and hands it back.
-    fn tell(platform: simdeck.Platform, move news: News) -> Option<News>
-    fn news(platform: simdeck.Platform) -> Option<News>
+    fn tell(platform: pursang.Platform, move news: News) -> Option<News>
+    fn news(platform: pursang.Platform) -> Option<News>
     fn close()
 }
 
@@ -42,20 +42,20 @@ pub layer Stage.Memory: Stage {
     let android_news: std.sync.Channel<News> = std.sync.Channel.new<News>(0)
     defer drop_latest(move android_news)
 
-    fn ask(platform: simdeck.Platform, move ask: Ask) {
+    fn ask(platform: pursang.Platform, move ask: Ask) {
         let _ = match platform { .Ios => ios_asks.try_send(move ask), .Android => android_asks.try_send(move ask) }
     }
-    fn next(platform: simdeck.Platform) -> Option<Ask> {
+    fn next(platform: pursang.Platform) -> Option<Ask> {
         match platform { .Ios => (try ios_asks.recv()).ok(), .Android => (try android_asks.recv()).ok() }
     }
-    fn next_within(platform: simdeck.Platform, ns: u64) -> Option<Ask> {
+    fn next_within(platform: pursang.Platform, ns: u64) -> Option<Ask> {
         match platform { .Ios => ios_asks.recv_timeout(ns).ok(), .Android => android_asks.recv_timeout(ns).ok() }
     }
     fn closed() -> bool { ios_asks.is_closed() }
-    fn tell(platform: simdeck.Platform, move news: News) -> Option<News> {
+    fn tell(platform: pursang.Platform, move news: News) -> Option<News> {
         match platform { .Ios => replace(ios_news, move news), .Android => replace(android_news, move news) }
     }
-    fn news(platform: simdeck.Platform) -> Option<News> {
+    fn news(platform: pursang.Platform) -> Option<News> {
         match platform { .Ios => ios_news.try_recv().ok(), .Android => android_news.try_recv().ok() }
     }
     fn close() {
@@ -75,23 +75,23 @@ priv fn drop_asks(move asks: std.sync.Channel<Ask>) { std.sync.Channel.release(m
 priv fn drop_latest(move latest: std.sync.Channel<News>) { std.sync.Channel.release(move latest) }
 
 /// Tells `news`, and drops what the window did not take in time.
-pub fn tell(platform: simdeck.Platform, move news: News) needs { Stage, simdeck.sim.Apple } {
+pub fn tell(platform: pursang.Platform, move news: News) needs { Stage, pursang.sim.Apple } {
     if Stage.tell(platform, move news) is .Some(old) { drop_news(old) }
 }
 
-pub fn drop_news(news: News) needs { simdeck.sim.Apple } {
-    if news is .Picture { object, .. } { simdeck.sim.Apple.release(object) }
+pub fn drop_news(news: News) needs { pursang.sim.Apple } {
+    if news is .Picture { object, .. } { pursang.sim.Apple.release(object) }
 }
 
 /// Holds the screens asked for on `platform`, one at a time, until the stage closes.
-pub fn hold_screens(platform: simdeck.Platform, tools_dir: str) needs { Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+pub fn hold_screens(platform: pursang.Platform, tools_dir: str) needs { Stage, pursang.Tools, pursang.sim.Apple, pursang.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     let next = Stage.next(platform)
     while move next is .Some(ask) {
         next = match move ask {
             .Open { turn, screen, keyboard } => {
                 match platform {
-                    .Ios => simdeck.app.ios.hold(turn, screen.id, keyboard)
-                    .Android => simdeck.app.android.hold(turn, screen.id, tools_dir)
+                    .Ios => pursang.app.ios.hold(turn, screen.id, keyboard)
+                    .Android => pursang.app.android.hold(turn, screen.id, tools_dir)
                 }
             }
             // Meant for a screen already left.

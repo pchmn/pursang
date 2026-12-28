@@ -1,12 +1,12 @@
 Package {
-    name: "simdeck.app"
-    entry: "simdeck.app.main"
+    name: "pursang.app"
+    entry: "pursang.app.main"
     // For the `std.Unsafe` that main opens.
     ffi: Ffi {}
     deps: [
-        Dep { name: "simdeck" }
-        Dep { name: "simdeck.sim", allow_ffi: true }
-        Dep { name: "simdeck.view" }
+        Dep { name: "pursang" }
+        Dep { name: "pursang.sim", allow_ffi: true }
+        Dep { name: "pursang.view" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]

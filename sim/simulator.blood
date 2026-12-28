@@ -1,5 +1,5 @@
 /// A booted simulator, reached through Xcode's private CoreSimulator, as serve-sim does.
-namespace simdeck.sim
+namespace pursang.sim
 
 const RTLD_NOW: i32 = 2
 const BOOTED: u64 = 3
@@ -28,7 +28,7 @@ pub fn open(udid: str, developer_dir: str) -> Simulator needs { Apple } fails { 
         if text_of(ask(ask(device, c"UDID"), c"UUIDString")) != udid { continue }
         return Simulator { device: Apple.retain(device), kit }
     }
-    fail SimError { why: if devices == 0 { "this Xcode does not let simdeck reach its simulators" } else { "no such simulator" } }
+    fail SimError { why: if devices == 0 { "this Xcode does not let pursang reach its simulators" } else { "no such simulator" } }
 }
 
 pub fn Simulator.close(s: Simulator) needs { Apple } { Apple.release(s.device) }

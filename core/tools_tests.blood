@@ -1,15 +1,15 @@
-namespace simdeck.tools_tests
+namespace pursang.tools_tests
 
 test "a program's output is returned, and its last words when it fails" {
-    provide { std.sys.SystemProcess, simdeck.Tools.Live } {
-        assert simdeck.Tools.run(["echo", "hi"], 5)? == "hi\n"
+    provide { std.sys.SystemProcess, pursang.Tools.Live } {
+        assert pursang.Tools.run(["echo", "hi"], 5)? == "hi\n"
         assert message_of(["sh", "-c", "echo on stdout; exit 1"]) == "on stdout"
         assert message_of(["sh", "-c", "echo out; echo why >&2; exit 1"]) == "why"
-        assert message_of(["simdeck-no-such-tool"]) == "not installed, or not on PATH"
+        assert message_of(["pursang-no-such-tool"]) == "not installed, or not on PATH"
         assert message_of(["sleep", "5"]) == "no answer after 1 s"
     }
 }
 
-priv fn message_of(argv: Vec<str>) -> str needs { simdeck.Tools } {
-    try { let _ = simdeck.Tools.run(argv, 1)?; "" } catch { simdeck.ToolError { message, .. } => message }
+priv fn message_of(argv: Vec<str>) -> str needs { pursang.Tools } {
+    try { let _ = pursang.Tools.run(argv, 1)?; "" } catch { pursang.ToolError { message, .. } => message }
 }

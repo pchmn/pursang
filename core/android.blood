@@ -1,4 +1,4 @@
-namespace simdeck.android
+namespace pursang.android
 
 pub struct Avd {
     pub name: str
@@ -15,10 +15,10 @@ pub struct Emulator {
     pub low_ram: bool
 }
 
-pub fn list(avds: Vec<Avd>) -> Vec<simdeck.Device> needs { simdeck.Tools } fails { simdeck.ToolError } {
+pub fn list(avds: Vec<Avd>) -> Vec<pursang.Device> needs { pursang.Tools } fails { pursang.ToolError } {
     if avds.is_empty() { return [] }
-    let emulators = parse_ps(simdeck.Tools.run(["ps", "-axo", "pid=,args="], simdeck.READ_LIMIT_S)?)
-    let devices: Vec<simdeck.Device> = []
+    let emulators = parse_ps(pursang.Tools.run(["ps", "-axo", "pid=,args="], pursang.READ_LIMIT_S)?)
+    let devices: Vec<pursang.Device> = []
     for avd in avds {
         let emulator = emulators.find({ e => e.avd == avd.name })
         let ram: Option<u64> = if emulator is .Some(e) { footprint(e.pid) } else { .None }
@@ -27,9 +27,9 @@ pub fn list(avds: Vec<Avd>) -> Vec<simdeck.Device> needs { simdeck.Tools } fails
     devices
 }
 
-pub fn to_device(avd: Avd, emulator: Option<Emulator>, ram_bytes: Option<u64>) -> simdeck.Device {
-    let mode: Option<simdeck.Mode> = if emulator is .Some(e) { .Some(if e.low_ram { .Light } else { .Full }) } else { .None }
-    simdeck.Device {
+pub fn to_device(avd: Avd, emulator: Option<Emulator>, ram_bytes: Option<u64>) -> pursang.Device {
+    let mode: Option<pursang.Mode> = if emulator is .Some(e) { .Some(if e.low_ram { .Light } else { .Full }) } else { .None }
+    pursang.Device {
         id: avd.name.clone()
         platform: .Android
         name: avd.title.clone()
@@ -58,7 +58,7 @@ pub fn read_avds(dir: str) -> Vec<Avd> needs { std.sys.Fs } {
         avds.push(Avd {
             title: name.replace("_", " ")
             target: ini_value(ini, "target") ?? "Android"
-            saved_options: simdeck.resume.saved_options(folder)
+            saved_options: pursang.resume.saved_options(folder)
             ram_mb: megabytes(ini_value(config, "hw.ramSize") ?? "")
             name
         })
@@ -95,8 +95,8 @@ pub fn parse_ps(text: str) -> Vec<Emulator> {
 }
 
 // Not the RSS `ps` prints: it counts shared pages once per process and misses compressed ones.
-priv fn footprint(pid: str) -> Option<u64> needs { simdeck.Tools } {
-    parse_footprint(simdeck.Tools.run(["footprint", "--format", "bytes", "-p", pid.clone()], simdeck.READ_LIMIT_S) ?? "")
+priv fn footprint(pid: str) -> Option<u64> needs { pursang.Tools } {
+    parse_footprint(pursang.Tools.run(["footprint", "--format", "bytes", "-p", pid.clone()], pursang.READ_LIMIT_S) ?? "")
 }
 
 pub fn parse_footprint(text: str) -> Option<u64> {

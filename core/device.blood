@@ -1,4 +1,4 @@
-namespace simdeck
+namespace pursang
 
 @derive(Copy, Eq, Show, std.Json)
 pub enum Platform {

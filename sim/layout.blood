@@ -1,5 +1,5 @@
 /// The Mac's keyboard: a simulator takes keys only, and reads them with the layout of the language it is told.
-namespace simdeck.sim
+namespace pursang.sim
 
 @derive(Copy, Eq, Show)
 pub struct Stroke { pub usage: u32, pub shift: bool, pub option: bool, key: u16 }

@@ -1,5 +1,5 @@
 /// H.264 as an Android emulator sends it, turned into pictures the Mac can show without a copy.
-namespace simdeck.sim
+namespace pursang.sim
 
 const BGRA: i32 = 0x42475241
 const ASSURE_MEMORY_NOW: u32 = 1
@@ -105,8 +105,8 @@ pub fn Decoder.close(move d: Decoder) needs { Apple } {
 }
 
 // The two times are structs too large for a register, so C passes their addresses.
-@c_fn("simdeck_frame_decoded")
-priv fn simdeck_frame_decoded(slot: u64, _frame: u64, status: i32, _flags: u32, picture: u64, _at: u64, _duration: u64) {
+@c_fn("pursang_frame_decoded")
+priv fn pursang_frame_decoded(slot: u64, _frame: u64, status: i32, _flags: u32, picture: u64, _at: u64, _duration: u64) {
     if status != 0 || picture == 0 { return }
     provide { Apple } {
         let kept = Apple.retain(picture)

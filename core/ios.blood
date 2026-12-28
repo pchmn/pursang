@@ -1,4 +1,4 @@
-namespace simdeck.ios
+namespace pursang.ios
 
 @derive(Copy, std.Json)
 priv struct Memory { bytes: u64 }
@@ -18,18 +18,18 @@ priv struct Simulator {
     memory: Option<Memory>
 }
 
-pub fn list() -> Vec<simdeck.Device> needs { simdeck.Tools } fails { simdeck.ToolError } {
-    parse(simdeck.Tools.run(["simslim", "list", "--json"], simdeck.READ_LIMIT_S)?)?
+pub fn list() -> Vec<pursang.Device> needs { pursang.Tools } fails { pursang.ToolError } {
+    parse(pursang.Tools.run(["simslim", "list", "--json"], pursang.READ_LIMIT_S)?)?
 }
 
-pub fn parse(json: str) -> Vec<simdeck.Device> fails { simdeck.ToolError } {
+pub fn parse(json: str) -> Vec<pursang.Device> fails { pursang.ToolError } {
     let sims = try { std.json.decode<Vec<Simulator>>(json)? } catch {
-        std.json.Bad { .. } => fail simdeck.ToolError { tool: "simslim", message: "unexpected answer to `list --json`" }
+        std.json.Bad { .. } => fail pursang.ToolError { tool: "simslim", message: "unexpected answer to `list --json`" }
     }
-    let devices: Vec<simdeck.Device> = []
+    let devices: Vec<pursang.Device> = []
     for sim in sims {
         let running = sim.state != "Shutdown"
-        devices.push(simdeck.Device {
+        devices.push(pursang.Device {
             id: sim.udid.clone()
             platform: .Ios
             name: sim.name.clone()
@@ -45,7 +45,7 @@ pub fn parse(json: str) -> Vec<simdeck.Device> fails { simdeck.ToolError } {
 }
 
 // A light simulator keeps a few managed services: "Slim iPhone 17" has 172 of 173 off.
-priv fn mode_of(sim: Simulator) -> Option<simdeck.Mode> {
+priv fn mode_of(sim: Simulator) -> Option<pursang.Mode> {
     let .Some(off) = sim.managed_disabled else { return .None }
     .Some(if off * 2 > sim.managed_total { .Light } else { .Full })
 }

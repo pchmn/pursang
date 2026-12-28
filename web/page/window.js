@@ -193,7 +193,7 @@ export async function openWindow(bytes, width, height, reduced) {
 
   return {
     get dead() { return dead },
-    // simdeck: its own exports are called by page.js.
+    // pursang: its own exports are called by page.js.
     exports: e,
     handle,
     guard,

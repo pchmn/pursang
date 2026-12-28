@@ -15,7 +15,7 @@ const whenReady = (child: ChildProcess) =>
   new Promise<string>((resolve, reject) => {
     let output = ""
     let errors = ""
-    const timer = setTimeout(() => reject(new Error("The simdeck server did not start within 10 s.")), READY_TIMEOUT_MS)
+    const timer = setTimeout(() => reject(new Error("The pursang server did not start within 10 s.")), READY_TIMEOUT_MS)
     child.stdout.on("data", (chunk) => {
       output += chunk.toString()
       const url = pageUrl(output)
@@ -29,7 +29,7 @@ const whenReady = (child: ChildProcess) =>
     child.on("error", reject)
     child.on("exit", (code) => {
       clearTimeout(timer)
-      reject(new Error(`The simdeck server stopped (exit code ${code}). ${errors.trim()}`))
+      reject(new Error(`The pursang server stopped (exit code ${code}). ${errors.trim()}`))
     })
   })
 
@@ -54,13 +54,13 @@ export const makeDeck = (ctx: ServerContext) => {
     const thisRun = run
     const folder = await ctx.settings.get("folder")
     if (typeof folder !== "string" || folder === "") {
-      throw new Error("Set the Resources folder of simdeck.app: ivin settings set simdeck.folder <path>/simdeck.app/Contents/Resources")
+      throw new Error("Set the Resources folder of Pursang.app: ivin settings set pursang.folder <path>/Pursang.app/Contents/Resources")
     }
     // ctx.exec sees the login shell's PATH, which this process does not have.
     const { stdout } = await ctx.exec("node", ["-p", "process.env.PATH"])
     if (run !== thisRun) return
-    const started = spawn("/bin/sh", ["-c", STOP_WITH_IVIN, `${folder}/simdeck-server`], {
-      env: { ...process.env, PATH: stdout.trim(), SIMDECK_WEB: `${folder}/web`, SIMDECK_TOOLS: `${folder}/tools` },
+    const started = spawn("/bin/sh", ["-c", STOP_WITH_IVIN, `${folder}/pursang-server`], {
+      env: { ...process.env, PATH: stdout.trim(), PURSANG_WEB: `${folder}/web`, PURSANG_TOOLS: `${folder}/tools` },
     })
     child = started
     const url = await whenReady(started)

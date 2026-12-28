@@ -1,5 +1,5 @@
 /// A simulator's framebuffer: a surface it draws in, which the Mac can show or encode without a copy.
-namespace simdeck.sim
+namespace pursang.sim
 
 pub linear struct Screen { port: u64, pub surface: u64 }
 

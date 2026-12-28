@@ -1,4 +1,4 @@
-namespace simdeck
+namespace pursang
 
 @derive(Eq, Show)
 pub struct Job {

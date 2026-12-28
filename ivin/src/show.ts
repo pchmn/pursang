@@ -7,7 +7,7 @@ const START_LIMIT_MS = 180_000
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Opens simdeck in the session on `wanted`'s screen, starts the device if it is off, and waits until it is on. */
+/** Opens pursang in the session on `wanted`'s screen, starts the device if it is off, and waits until it is on. */
 export const showDevice = async (
   ctx: ServerContext,
   deck: ReturnType<typeof makeDeck>,
@@ -36,7 +36,7 @@ export const showDevice = async (
       ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
     })
     // 409: something else already acts on the device, which the wait below follows.
-    if (!answer.ok && answer.status !== 409) throw new MethodError("refused", `simdeck answered ${answer.status} to ${path}.`)
+    if (!answer.ok && answer.status !== 409) throw new MethodError("refused", `pursang answered ${answer.status} to ${path}.`)
     return answer
   }
   const read = async () => (await (await ask("/api/devices")).json()) as { devices: Device[]; loading: boolean }
@@ -58,7 +58,7 @@ export const showDevice = async (
   const path = `/api/devices/${device.platform}/${encodeURIComponent(device.id)}`
   if (!device.running && device.busy === null) await ask(`${path}/start`, { mode, window: false })
   await ask(`/api/pages/${encodeURIComponent(sessionId)}/screens`, { platform: device.platform, id: device.id })
-  await ctx.views.open(sessionId, "simdeck/devices", {})
+  await ctx.views.open(sessionId, "pursang/devices", {})
 
   for (;;) {
     const now = (await read()).devices.find(({ id }) => id === device.id)

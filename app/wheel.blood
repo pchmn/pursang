@@ -1,8 +1,8 @@
 /// A simulator has no wheel: a finger drags the content instead, as in web/page/ios.js.
-namespace simdeck.app.wheel
+namespace pursang.app.wheel
 
 @derive(Copy, Eq, Show)
-pub struct Move { pub phase: simdeck.view.Phase, pub x: f32, pub y: f32 }
+pub struct Move { pub phase: pursang.view.Phase, pub x: f32, pub y: f32 }
 
 const STEP_NS: u64 = 16_000_000
 const IDLE_NS: u64 = 100_000_000

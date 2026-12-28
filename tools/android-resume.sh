@@ -7,8 +7,8 @@ shift
 . "$(cd "$(dirname "$0")" && pwd)/find-emulator.sh"
 emulator=$(command -v emulator) || emulator="${ANDROID_HOME:-$HOME/Library/Android/sdk}/emulator/emulator"
 
-log=$(mktemp -t simdeck-emulator) || exit 1
-# Its own process group, or it would stop with simdeck.
+log=$(mktemp -t pursang-emulator) || exit 1
+# Its own process group, or it would stop with pursang.
 set -m
 nohup "$emulator" -avd "$avd" "$@" </dev/null >"$log" 2>&1 &
 started=$!

@@ -1,7 +1,7 @@
 Package {
-    name: "simdeck.sim"
+    name: "pursang.sim"
     caps: []
-    deps: [Dep { name: "simdeck" }]
+    deps: [Dep { name: "pursang" }]
     ffi: Ffi {
         symbols: [
             "@indirect", "calloc", "free", "memcpy", "dlopen", "dlsym"
@@ -13,7 +13,7 @@ Package {
             "VTDecompressionSession*", "CMVideoFormatDescriptionCreateFromH264ParameterSets", "CMBlockBufferCreateWithMemoryBlock"
             "CMBlockBufferReplaceDataBytes", "CMSampleBufferCreateReady"
             "TISCopyCurrentKeyboard*", "TISCreateInputSourceList", "TISGetInputSourceProperty", "CFDataGetBytePtr", "LMGetKbdType", "UCKeyTranslate"
-            "simdeck_frame_encoded", "simdeck_frame_decoded"
+            "pursang_frame_encoded", "pursang_frame_decoded"
         ]
         macos: Link { frameworks: ["Foundation", "IOSurface", "CoreVideo", "CoreMedia", "VideoToolbox", "Carbon"] }
     }

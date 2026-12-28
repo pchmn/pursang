@@ -1,12 +1,12 @@
 /// The devices and their buttons, drawn the same by the Mac app and the page in ivin.
-namespace simdeck.view
+namespace pursang.view
 
 pub enum Msg {
-    Act { platform: simdeck.Platform, id: str, action: simdeck.Action }
+    Act { platform: pursang.Platform, id: str, action: pursang.Action }
     ToggleWindow
-    Prefer { mode: simdeck.Mode }
-    Show { platform: simdeck.Platform }
-    OpenScreen { platform: simdeck.Platform, id: str }
+    Prefer { mode: pursang.Mode }
+    Show { platform: pursang.Platform }
+    OpenScreen { platform: pursang.Platform, id: str }
     CloseScreen
     Press { button: Button }
     Input { input: Input }
@@ -37,19 +37,19 @@ pub enum Button {
 /// The device whose screen fills the window.
 @derive(Eq, Show)
 pub struct Screen {
-    pub platform: simdeck.Platform
+    pub platform: pursang.Platform
     pub id: str
     // Whether a listing showed it on or starting: until then an off device is only not started yet.
     seen: bool = false
 }
 
 pub struct State {
-    pub listing: simdeck.Listing = simdeck.Listing { devices: [], problems: [], loading: true }
+    pub listing: pursang.Listing = pursang.Listing { devices: [], problems: [], loading: true }
     // What the host has to say itself, such as a lost server.
     pub notice: Option<str> = .None
-    pub shown: simdeck.Platform = simdeck.Platform.Ios
+    pub shown: pursang.Platform = pursang.Platform.Ios
     // How the next device starts.
-    pub mode: simdeck.Mode = simdeck.Mode.Light
+    pub mode: pursang.Mode = pursang.Mode.Light
     // Whether a start also opens the device's own window.
     pub window: bool = true
     // Whether the host can show a device's screen in place of its list.
@@ -67,14 +67,14 @@ pub struct State {
     // Height the host's own window buttons cover at the top.
     pub top: f32 = 0.0
     // Jobs asked for and not yet taken by the host.
-    pub jobs: Vec<simdeck.Job> = []
+    pub jobs: Vec<pursang.Job> = []
 }
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     match move msg {
         .Act { platform, id, action } => {
             if s.has_screens && action is .Start { window: false, .. } { s.open_screen(platform, id) }
-            s.jobs.push(simdeck.Job { platform, id: move id, action })
+            s.jobs.push(pursang.Job { platform, id: move id, action })
         }
         .ToggleWindow => s.window = !s.window
         .Prefer { mode } => s.mode = mode
@@ -94,7 +94,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
 }
 
 /// Shows a device's screen in place of the list, once it is on.
-pub fn State.open_screen(mut s: State, platform: simdeck.Platform, id: str) {
+pub fn State.open_screen(mut s: State, platform: pursang.Platform, id: str) {
     s.shown = platform
     s.set_screen(platform, .Some(Screen { platform, id: id.clone() }))
     s.forget_picture()
@@ -109,7 +109,7 @@ priv fn State.forget_picture(mut s: State) {
     s.touching = false
 }
 
-priv fn State.set_screen(mut s: State, platform: simdeck.Platform, move screen: Option<Screen>) {
+priv fn State.set_screen(mut s: State, platform: pursang.Platform, move screen: Option<Screen>) {
     match platform {
         .Ios => s.ios_screen = move screen
         .Android => s.android_screen = move screen
@@ -117,7 +117,7 @@ priv fn State.set_screen(mut s: State, platform: simdeck.Platform, move screen: 
 }
 
 /// The screen open on `platform`, shown or not.
-pub fn State.screen_of(s: State, platform: simdeck.Platform) -> Option<Screen> {
+pub fn State.screen_of(s: State, platform: pursang.Platform) -> Option<Screen> {
     match platform {
         .Ios => s.ios_screen.clone()
         .Android => s.android_screen.clone()
@@ -125,13 +125,13 @@ pub fn State.screen_of(s: State, platform: simdeck.Platform) -> Option<Screen> {
 }
 
 /// Takes a new listing, and leaves the screens of the devices that stopped.
-pub fn State.take_listing(mut s: State, move listing: simdeck.Listing) {
+pub fn State.take_listing(mut s: State, move listing: pursang.Listing) {
     s.listing = move listing
     s.follow_screen(.Ios)
     s.follow_screen(.Android)
 }
 
-priv fn State.follow_screen(mut s: State, platform: simdeck.Platform) {
+priv fn State.follow_screen(mut s: State, platform: pursang.Platform) {
     let .Some(screen) = s.screen_of(platform) else { return }
     if s.listing.devices.any({ d => d.id == screen.id && is_active(d) }) {
         s.set_screen(platform, .Some(Screen { platform, id: screen.id, seen: true }))
@@ -144,7 +144,7 @@ priv fn State.follow_screen(mut s: State, platform: simdeck.Platform) {
 pub fn State.live_screen(s: State) -> Option<Screen> { s.live_screen_of(s.shown) }
 
 /// The screen open on `platform`, shown or not, if its device is on and done starting.
-pub fn State.live_screen_of(s: State, platform: simdeck.Platform) -> Option<Screen> {
+pub fn State.live_screen_of(s: State, platform: pursang.Platform) -> Option<Screen> {
     let .Some(screen) = s.screen_of(platform) else { return .None }
     if s.listing.devices.any({ d => d.id == screen.id && d.running && d.busy.is_none() }) { .Some(screen) } else { .None }
 }
@@ -161,13 +161,13 @@ pub fn State.take_inputs(mut s: State) -> Vec<Input> {
 }
 
 /// The oldest job the user asked for, now the host's to carry out.
-pub fn State.take_job(mut s: State) -> Option<simdeck.Job> {
+pub fn State.take_job(mut s: State) -> Option<pursang.Job> {
     if s.jobs.is_empty() { return .None }
     (try s.jobs.remove(0)).ok()
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let device: Option<simdeck.Device> = match s.screen_of(s.shown) {
+    let device: Option<pursang.Device> = match s.screen_of(s.shown) {
         .Some(screen) => s.listing.devices.find({ d => d.id == screen.id })
         .None => .None
     }
@@ -192,7 +192,7 @@ priv fn platforms(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-priv fn title(mut v: ui.View<Msg>, key: str, s: State, platform: simdeck.Platform, name_w: f32) {
+priv fn title(mut v: ui.View<Msg>, key: str, s: State, platform: pursang.Platform, name_w: f32) {
     let hot = v.hover_within(v.scope_id().child(key))
     let running = running_on(s, platform)
     let color: u32 = if s.shown == platform { 0xffffff } else if hot { DIM } else { 0x7d6e71 }
@@ -206,16 +206,16 @@ priv fn title(mut v: ui.View<Msg>, key: str, s: State, platform: simdeck.Platfor
     }
 }
 
-priv fn name_of(platform: simdeck.Platform) -> str { if platform is .Ios { "iOS" } else { "Android" } }
+priv fn name_of(platform: pursang.Platform) -> str { if platform is .Ios { "iOS" } else { "Android" } }
 
-priv fn running_on(s: State, platform: simdeck.Platform) -> u64 {
+priv fn running_on(s: State, platform: pursang.Platform) -> u64 {
     let running: u64 = 0
     for d in s.listing.devices { if d.platform == platform && is_active(d) { running += 1 } }
     running
 }
 
 /// A platform's name, with how many of its devices run.
-pub fn tab_of(s: State, platform: simdeck.Platform) -> str {
+pub fn tab_of(s: State, platform: pursang.Platform) -> str {
     let running = running_on(s, platform)
     if running == 0 { name_of(platform) } else { "${name_of(platform)} · $running" }
 }
@@ -257,9 +257,9 @@ priv fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Ms
 }
 
 // A device being started counts, so a press on it shows its progress at the top.
-priv fn is_active(d: simdeck.Device) -> bool { d.running || d.busy.is_some() }
+priv fn is_active(d: pursang.Device) -> bool { d.running || d.busy.is_some() }
 
-priv fn running(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+priv fn running(mut v: ui.View<Msg>, d: pursang.Device, s: State) {
     let card = v.style(ui.Style { radius: 18.0, squircle: true, bg: .Some(white(0.09)), border_w: 1.0, border: .Some(white(0.12)) })
     v.col(d.id, ui.Box { gap: 16.0, pad: ui.Insets.all(16.0), style: card }) { mut v =>
         v.row("about", ui.Box { gap: 12.0, align: .Center }) { mut v =>
@@ -274,7 +274,7 @@ priv fn running(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
         if d.busy.is_none() {
             v.row("actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 if s.has_screens { pill(mut v, "screen", "Open", .Fill, .Strong, .OpenScreen { platform: d.platform, id: d.id.clone() }) }
-                let other: simdeck.Mode = if d.mode == .Some(.Light) { .Full } else { .Light }
+                let other: pursang.Mode = if d.mode == .Some(.Light) { .Full } else { .Light }
                 pill(mut v, "switch", if other is .Light { "Make light" } else { "Make full" }, px(104.0), .Soft, act(d, .Switch { mode: other, window: s.window }))
                 restart(mut v, d, s)
                 round(mut v, "stop", .Stop, "Stop ${d.name}", 36.0, .Soft, act(d, .Stop))
@@ -285,7 +285,7 @@ priv fn running(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
 }
 
 // Only an emulator resumes where it was left, so only it needs a way to boot afresh.
-priv fn restart(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+priv fn restart(mut v: ui.View<Msg>, d: pursang.Device, s: State) {
     if !(d.platform is .Android) { return }
     round(mut v, "restart", .Restart, "Restart ${d.name}", 36.0, .Soft, act(d, .Restart { mode: d.mode ?? s.mode, window: s.window }))
 }
@@ -311,7 +311,7 @@ priv fn stopped(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-priv fn mode(mut v: ui.View<Msg>, key: str, label: str, mode: simdeck.Mode, s: State) {
+priv fn mode(mut v: ui.View<Msg>, key: str, label: str, mode: pursang.Mode, s: State) {
     let on = s.mode == mode
     let base = if on { ui.Style { bg: .Some(white(0.2)) } } else { Tone.Clear.style() }
     let style = v.style(ui.Style { corners: .Capsule, color: .Some(ink(if on { 0xffffff } else { DIM })), font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center), text_align: .Some(.Center), pad: ui.Insets.zero(), ..base })
@@ -319,7 +319,7 @@ priv fn mode(mut v: ui.View<Msg>, key: str, label: str, mode: simdeck.Mode, s: S
     v.describe_radio(on)
 }
 
-priv fn row(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+priv fn row(mut v: ui.View<Msg>, d: pursang.Device, s: State) {
     let hot = v.hover_within(v.scope_id().child(d.id))
     // Past the text's edge, so names stay aligned with the heading.
     v.col(d.id, ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 7.0) }) { mut v =>
@@ -332,19 +332,19 @@ priv fn row(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
     }
 }
 
-priv fn labels(mut v: ui.View<Msg>, d: simdeck.Device, size: f32) {
+priv fn labels(mut v: ui.View<Msg>, d: pursang.Device, size: f32) {
     v.col("labels", ui.Box { gap: 1.0 }) { mut v =>
         line(mut v, "name", d.name, .Fill, type_of(size, ui.FACE_MEDIUM, TEXT))
         line(mut v, "detail", detail_of(d), .Fill, type_of(12.0, ui.FACE_REGULAR, FAINT))
     }
 }
 
-priv fn act(d: simdeck.Device, action: simdeck.Action) -> Msg {
+priv fn act(d: pursang.Device, action: pursang.Action) -> Msg {
     .Act { platform: d.platform, id: d.id.clone(), action }
 }
 
 /// The line under a device's name.
-pub fn detail_of(d: simdeck.Device) -> str {
+pub fn detail_of(d: pursang.Device) -> str {
     let parts: Vec<str> = [d.os.clone()]
     if d.mode is .Some(mode) { parts.push(if mode is .Light { "Light" } else { "Full" }) }
     if d.busy is .Some(what) { parts.push("$what…") }

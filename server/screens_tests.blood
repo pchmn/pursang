@@ -1,22 +1,22 @@
-namespace simdeck.server.screens.tests
+namespace pursang.server.screens.tests
 
 priv fn head(path: str, protocol: str) -> str {
     "GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: $protocol\r\n\r\n"
 }
 
-priv fn read(path: str, protocol: str) -> Option<simdeck.server.screens.Opening> {
-    simdeck.server.screens.read_head(head(path, protocol), "secret")
+priv fn read(path: str, protocol: str) -> Option<pursang.server.screens.Opening> {
+    pursang.server.screens.read_head(head(path, protocol), "secret")
 }
 
 test "a screen opens only with the token, for a plain device name" {
-    let .Some(opening) = read("/android/Slim_Pixel_9a", "simdeck.secret") else { assert false; return }
+    let .Some(opening) = read("/android/Slim_Pixel_9a", "pursang.secret") else { assert false; return }
     assert opening.platform is .Android && opening.id == "Slim_Pixel_9a"
-    assert read("/ios/A-1", "simdeck.secret").is_some()
-    assert read("/ios/A-1", "simdeck.wrong").is_none()
+    assert read("/ios/A-1", "pursang.secret").is_some()
+    assert read("/ios/A-1", "pursang.wrong").is_none()
     assert read("/ios/A-1", "").is_none()
-    assert read("/windows/A", "simdeck.secret").is_none()
-    assert read("/ios/-rf", "simdeck.secret").is_none()
-    assert read("/ios/a;b", "simdeck.secret").is_none()
-    assert read("/ios/", "simdeck.secret").is_none()
-    assert simdeck.server.screens.read_head("", "secret").is_none()
+    assert read("/windows/A", "pursang.secret").is_none()
+    assert read("/ios/-rf", "pursang.secret").is_none()
+    assert read("/ios/a;b", "pursang.secret").is_none()
+    assert read("/ios/", "pursang.secret").is_none()
+    assert pursang.server.screens.read_head("", "secret").is_none()
 }

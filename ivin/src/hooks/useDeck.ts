@@ -13,7 +13,7 @@ export const useDeck = () => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let ended = false
     const poll = async () => {
-      const answer = await call("simdeck.open", {})
+      const answer = await call("pursang.open", {})
       if (ended) return
       const next: DeckState = "value" in answer ? answer.value : { state: "failed", message: answer.failure }
       setDeck(next)

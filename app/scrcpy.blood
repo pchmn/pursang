@@ -1,5 +1,5 @@
 /// The messages of scrcpy 4.0, as web/page/android.js writes and reads them.
-namespace simdeck.app.scrcpy
+namespace pursang.app.scrcpy
 
 /// Before the packets: a filler byte, the device's name and the codec's.
 pub const PREFIX: u64 = 1 + 64 + 4
@@ -30,7 +30,7 @@ priv fn put_position(mut out: Vec<u8>, x: f32, y: f32, size: (u32, u32)) {
     out.push_u16_be(size.1.to_u16())
 }
 
-pub fn touch(phase: simdeck.view.Phase, x: f32, y: f32, size: (u32, u32)) -> Vec<u8> {
+pub fn touch(phase: pursang.view.Phase, x: f32, y: f32, size: (u32, u32)) -> Vec<u8> {
     let up = phase is .Up
     let out: Vec<u8> = [2, match phase { .Down => 0, .Up => 1, .Move => 2 }]
     out.push_u64_be(0)
@@ -69,7 +69,7 @@ pub fn press(code: u32, meta: u32) -> Vec<u8> {
     out
 }
 
-pub fn button(button: simdeck.view.Button) -> Vec<u8> {
+pub fn button(button: pursang.view.Button) -> Vec<u8> {
     press(match button { .Home => 3, .Back => 4, .Recents => 187 }, 0)
 }
 
