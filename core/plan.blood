@@ -5,6 +5,8 @@ pub enum Action {
     Start { mode: Mode, window: bool }
     Stop
     Switch { mode: Mode, window: bool }
+    /// Starts it again from a fresh boot.
+    Restart { mode: Mode, window: bool }
 }
 
 pub struct Refused { pub why: str }
@@ -14,6 +16,7 @@ pub fn Action.label(a: Action) -> str {
         .Start { .. } => "starting"
         .Stop => "stopping"
         .Switch { .. } => "switching"
+        .Restart { .. } => "restarting"
     }
 }
 
@@ -33,6 +36,12 @@ pub fn plan(device: Device, action: Action, avd_ram_mb: u64) -> Vec<Vec<str>> fa
             if device.mode == .Some(mode) { return [] }
             switch_to(device, mode, window, avd_ram_mb)
         }
+        .Restart { mode, window } => {
+            if !device.running { fail Refused { why: "not running" } }
+            let steps: Vec<Vec<str>> = [stop(device)]
+            steps.append_move(start(device, mode, window, avd_ram_mb))
+            steps
+        }
     }
 }
 
@@ -51,21 +60,26 @@ priv fn start(device: Device, mode: Mode, window: bool, avd_ram_mb: u64) -> Vec<
 }
 
 const LIGHT_AVD_MAX_MB: u64 = 2048
+const AVDSLIM_MB: u64 = 1536
+
+/// What an emulator started in `mode` gets, `ram_mb` being its AVD's own size, or 0 when unknown.
+fn avd_memory(mode: Mode, ram_mb: u64) -> u64 {
+    if ram_mb == 0 || mode is .Light && ram_mb > LIGHT_AVD_MAX_MB { AVDSLIM_MB } else { ram_mb }
+}
 
 priv fn start_avd(id: str, mode: Mode, window: bool, ram_mb: u64) -> Vec<Vec<str>> {
     let argv: Vec<str> = ["avdslim", "start", id.clone()]
     if !window { argv.push("--headless") }
+    // Without it avdslim ignores the AVD's own size.
+    argv.push("--ram=${avd_memory(mode, ram_mb)}")
     match mode {
         .Light => {
-            // Without --ram avdslim ignores the AVD's own size and takes 1536 MB.
-            if ram_mb > 0 && ram_mb <= LIGHT_AVD_MAX_MB { argv.push("--ram=$ram_mb") }
             [argv]
         }
         .Full => {
             argv.push("--no-lowram")
             // A golden snapshot would bring the light guest back.
             argv.push("--cold")
-            if ram_mb > 0 { argv.push("--ram=$ram_mb") }
             // Only a start that slims waits for the end of the boot, which `off` needs.
             [argv, ["avdslim", "off", id.clone()]]
         }

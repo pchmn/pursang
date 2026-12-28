@@ -10,8 +10,8 @@ pub fn hold(turn: u64, id: str, tools_dir: str) -> Option<simdeck.app.Ask> needs
         simdeck.ToolError { message, .. } => message
         std.sys.IoError { .. } => "The emulator's screen was lost."
     }
-    simdeck.app.tell(.Lost { turn, why })
-    simdeck.app.Stage.next()
+    simdeck.app.tell(.Android, .Lost { turn, why })
+    simdeck.app.Stage.next(.Android)
 }
 
 priv fn play(turn: u64, id: str, tools_dir: str) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, simdeck.sim.Apple, std.sys.Net, std.tasks.Tasks } fails { simdeck.ToolError, std.sys.IoError } {
@@ -35,7 +35,7 @@ priv fn play(turn: u64, id: str, tools_dir: str) -> Option<simdeck.app.Ask> need
 
 priv fn play_asks(control: std.os.Fd) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, std.sys.Net } fails { std.sys.IoError } {
     loop {
-        let .Some(ask) = simdeck.app.Stage.next() else { return .None }
+        let .Some(ask) = simdeck.app.Stage.next(.Android) else { return .None }
         let message: Vec<u8> = match move ask {
             .Input { input, size } => match input {
                 .Touch { phase, x, y } => simdeck.app.scrcpy.touch(phase, x, y, size)
@@ -64,7 +64,7 @@ priv fn show(turn: u64, video: std.os.Fd) needs { simdeck.app.Stage, simdeck.sim
         simdeck.sim.SimError { why } => why
         std.sys.IoError { .. } => "The emulator's screen was lost."
     }
-    simdeck.app.tell(.Lost { turn, why })
+    simdeck.app.tell(.Android, .Lost { turn, why })
 }
 
 /// Shows the video until it ends.
@@ -92,7 +92,7 @@ priv fn decode(turn: u64, video: std.os.Fd) needs { simdeck.app.Stage, simdeck.s
             .Key | .Frame => {
                 if decoder is .Some(d) {
                     let picture = d.picture(payload)
-                    if picture != 0 { simdeck.app.tell(.Picture { turn, source: .Pixels, object: picture }) }
+                    if picture != 0 { simdeck.app.tell(.Android, .Picture { turn, source: .Pixels, object: picture }) }
                 }
             }
         }

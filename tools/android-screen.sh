@@ -6,11 +6,8 @@ server=$PPID
 version=4.0
 remote=/data/local/tmp/simdeck-scrcpy.jar
 
-serial=
-for found in $(adb devices | awk '/^emulator-[0-9]+[[:space:]]+device$/ { print $1 }'); do
-    name=$(adb -s "$found" emu avd name </dev/null 2>/dev/null | head -n 1 | tr -d '\r')
-    if [ "$name" = "$1" ]; then serial=$found; break; fi
-done
+. "$here/find-emulator.sh"
+serial=$(find_emulator "$1")
 [ -n "$serial" ] || { echo "adb does not see this emulator" >&2; exit 1; }
 
 dir=$(mktemp -d) || exit 1

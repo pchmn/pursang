@@ -16,12 +16,12 @@ const BOTTOM: u32 = 3
 pub fn hold(turn: u64, id: str, keyboard: simdeck.sim.Keyboard) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Clock, std.sys.Stdio } {
     try { play(turn, id, keyboard)? } catch {
         simdeck.sim.SimError { why } => {
-            simdeck.app.tell(.Lost { turn, why })
-            simdeck.app.Stage.next()
+            simdeck.app.tell(.Ios, .Lost { turn, why })
+            simdeck.app.Stage.next(.Ios)
         }
         simdeck.ToolError { message, .. } => {
-            simdeck.app.tell(.Lost { turn, why: message })
-            simdeck.app.Stage.next()
+            simdeck.app.tell(.Ios, .Lost { turn, why: message })
+            simdeck.app.Stage.next(.Ios)
         }
     }
 }
@@ -40,7 +40,7 @@ priv fn play(turn: u64, id: str, keyboard: simdeck.sim.Keyboard) -> Option<simde
     let edge: u32 = 0
     let turns: u64 = 0
     loop {
-        let ask = simdeck.app.Stage.next_within(TURN_NS)
+        let ask = simdeck.app.Stage.next_within(.Ios, TURN_NS)
         match move ask {
             .Some(.Input { input: .Touch { phase, x, y }, .. }) => {
                 if phase is .Down {
@@ -66,7 +66,7 @@ priv fn play(turn: u64, id: str, keyboard: simdeck.sim.Keyboard) -> Option<simde
 }
 
 priv fn show(turn: u64, surface: u64) needs { simdeck.app.Stage, simdeck.sim.Apple } {
-    simdeck.app.tell(.Picture { turn, source: .Surface, object: simdeck.sim.Apple.retain(surface) })
+    simdeck.app.tell(.Ios, .Picture { turn, source: .Surface, object: simdeck.sim.Apple.retain(surface) })
 }
 
 // A simulator that just booted has no picture yet.

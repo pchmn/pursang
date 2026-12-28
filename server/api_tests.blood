@@ -47,7 +47,7 @@ test "an action marks the device busy, refuses a second one, then clears" {
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 409
             assert body(http.call(.Get, "/api/devices", AUTH)).contains("\"busy\":\"stopping\"")
             let .Some(job) = simdeck.Deck.next_job() else { return }
-            simdeck.Deck.finish(job.id, simdeck.run_job(job, "/avd"))
+            simdeck.Deck.finish(job.id, simdeck.run_job(job, "/avd", ""))
             let after = body(http.call(.Get, "/api/devices", AUTH))
             assert !after.contains("stopping")
             assert after.contains("\"error\":null") || !after.contains("\"error\"")
@@ -100,9 +100,9 @@ test "a job still queued when the server stops does not start" {
 test "a job reports why it failed" {
     provide { std.sys.MemFs, FakeTools } {
         let start = simdeck.Action.Start { mode: .Light, window: false }
-        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "A", action: start }, "/avd") == .Some("already running")
-        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "Z", action: .Stop }, "/avd") == .Some("no such device")
-        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "A", action: .Stop }, "/avd") == .None
+        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "A", action: start }, "/avd", "") == .Some("already running")
+        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "Z", action: .Stop }, "/avd", "") == .Some("no such device")
+        assert simdeck.run_job(simdeck.Job { platform: .Ios, id: "A", action: .Stop }, "/avd", "") == .None
     }
 }
 

@@ -130,7 +130,12 @@ export function openScreen({ relay, token, platform, id, onPicture, onClosed }) 
 
   return {
     close: () => end(),
-    place: next => { rect = next; place() },
+    place: next => {
+      const back = !rect && next && pictured
+      rect = next
+      place()
+      if (back) canvas.focus({ preventScroll: true })
+    },
     press: button => {
       device.press(button)
       canvas.focus({ preventScroll: true })

@@ -51,12 +51,54 @@ test "an AVD keeps a small RAM size and takes avdslim's when it is large" {
     let device = simdeck.android.to_device(avd, .None, .None)
     let light = simdeck.Action.Start { mode: .Light, window: true }
     assert commands(simdeck.plan(device, light, 2048)?) == "avdslim start P --ram=2048"
-    assert commands(simdeck.plan(device, light, 4096)?) == "avdslim start P"
+    assert commands(simdeck.plan(device, light, 4096)?) == "avdslim start P --ram=1536"
     let full = simdeck.Action.Start { mode: .Full, window: false }
-    assert commands(simdeck.plan(device, full, 4096)?) == "avdslim start P --headless --no-lowram --cold --ram=4096; avdslim off P"
+    assert commands(simdeck.plan(device, full, 4096)?) == "avdslim start P --headless --ram=4096 --no-lowram --cold; avdslim off P"
 }
 
 test "an action that does not fit the device's state is refused" {
     let refused = try { let _ = simdeck.plan(ios_device("iOS 26.2", false), .Stop, 0)?; "" } catch { simdeck.Refused { why } => why }
     assert refused == "already stopped"
+}
+
+priv fn saved_avd(options: str) -> simdeck.android.Avd {
+    simdeck.android.Avd { name: "P", title: "P", target: "android-37.2", ram_mb: 4096, saved_options: std.text.split_whitespace(options) }
+}
+
+test "an emulator resumes with its last options, only in the mode and RAM it was saved in" {
+    let light = saved_avd("-avd P -memory 1536 -gpu host -lowram -no-window -port 5554 -no-snapshot-load")
+    let .Some(argv) = simdeck.resume.command(light, .Light, true, "/t") else { assert false; return }
+    assert std.text.join(argv, " ") == "/t/android-resume.sh P -memory 1536 -gpu host -lowram"
+    assert simdeck.resume.command(light, .Full, true, "/t").is_none()
+    assert simdeck.resume.command(saved_avd("-avd P -memory 2048 -lowram"), .Light, true, "/t").is_none()
+    assert simdeck.resume.command(saved_avd("-avd P -memory 4096"), .Full, true, "/t").is_some()
+    assert simdeck.resume.command(saved_avd(""), .Light, true, "/t").is_none()
+}
+
+priv fn at(ns: i64) -> std.sys.FileTime { std.sys.FileTime.At(std.time.Timestamp { ns }) }
+
+test "a state older than the last session is not resumed" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/P.avd/snapshots/default_boot")?
+        let (launch, state) = ("/P.avd/emu-launch-params.txt", "/P.avd/snapshots/default_boot/snapshot.pb")
+        std.sys.write_text(launch, "/\n/sdk/emulator\n3\nemulator\n-avd\nP\n")?
+        assert simdeck.resume.saved_options("/P.avd").is_empty()
+        std.sys.write_text(state, "")?
+        std.sys.Fs.set_times(launch, at(5), at(5))?
+        std.sys.Fs.set_times(state, at(6), at(6))?
+        assert simdeck.resume.saved_options("/P.avd") == ["-avd", "P"]
+        std.sys.Fs.set_times(state, at(4), at(4))?
+        assert simdeck.resume.saved_options("/P.avd").is_empty()
+    }
+}
+
+test "a restart boots afresh" {
+    let device = simdeck.android.to_device(saved_avd(""), .Some(simdeck.android.Emulator { avd: "P", pid: "1", low_ram: true }), .None)
+    let restart = simdeck.Action.Restart { mode: .Light, window: false }
+    assert commands(simdeck.plan(device, restart, 4096)?) == "avdslim stop P -f; avdslim start P --headless --ram=1536"
+}
+
+test "an AVD's RAM size is read with or without its unit" {
+    assert simdeck.android.megabytes("2048") == 2048 && simdeck.android.megabytes("1536M") == 1536
+    assert simdeck.android.megabytes("2G") == 2048 && simdeck.android.megabytes("") == 0
 }

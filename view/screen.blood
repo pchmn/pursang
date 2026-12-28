@@ -13,7 +13,10 @@ fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
     v.row("bar", ui.Box { h: px(54.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(SIDE - 6.0, 0.0) }) { mut v =>
         round(mut v, "close", .Leave, "Devices", 36.0, .Clear, .CloseScreen)
         labels(mut v, d, 15.0)
-        if d.busy.is_none() { round(mut v, "stop", .Stop, "Stop ${d.name}", 36.0, .Soft, act(d, .Stop)) }
+        if d.busy.is_none() {
+            restart(mut v, d, s)
+            round(mut v, "stop", .Stop, "Stop ${d.name}", 36.0, .Soft, act(d, .Stop))
+        }
     }
     let told = s.notice.is_some() || d.error.is_some()
     if told {

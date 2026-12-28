@@ -17,9 +17,9 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
         provide { Api.App(token.clone(), std.sys.Env.var("SIMDECK_WEB") ?? "", screens_port) } {
             scope {
-                let a = fork { simdeck.work(avd_dir) }
-                let b = fork { simdeck.work(avd_dir) }
-                let c = fork { simdeck.work(avd_dir) }
+                let a = fork { simdeck.work(avd_dir, tools_dir) }
+                let b = fork { simdeck.work(avd_dir, tools_dir) }
+                let c = fork { simdeck.work(avd_dir, tools_dir) }
                 let d = fork { simdeck.keep_reading(avd_dir) }
                 let e = fork { simdeck.keep_reading(avd_dir) }
                 simdeck.Deck.want(.Ios)

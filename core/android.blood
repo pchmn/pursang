@@ -5,6 +5,8 @@ pub struct Avd {
     pub title: str
     pub target: str
     pub ram_mb: u64
+    // Those of its last session, when it saved its state; empty otherwise.
+    pub saved_options: Vec<str> = []
 }
 
 pub struct Emulator {
@@ -56,7 +58,8 @@ pub fn read_avds(dir: str) -> Vec<Avd> needs { std.sys.Fs } {
         avds.push(Avd {
             title: name.replace("_", " ")
             target: ini_value(ini, "target") ?? "Android"
-            ram_mb: std.num.parse_u64(ini_value(config, "hw.ramSize") ?? "") ?? 0
+            saved_options: simdeck.resume.saved_options(folder)
+            ram_mb: megabytes(ini_value(config, "hw.ramSize") ?? "")
             name
         })
     }
@@ -69,6 +72,12 @@ pub fn ini_value(ini: str, key: str) -> Option<str> {
         if pair.len() == 2 && pair[0].trim() == key { return .Some(pair[1].trim()) }
     }
     .None
+}
+
+/// Reads "2048", "2048M" or "2G"; 0 for anything else.
+pub fn megabytes(size: str) -> u64 {
+    let number = std.num.parse_u64(size.replace("G", "").replace("M", "")) ?? 0
+    if size.ends_with("G") { number * 1024 } else { number }
 }
 
 pub fn parse_ps(text: str) -> Vec<Emulator> {

@@ -47,21 +47,25 @@ pub fn take_job(handle: u64, mut out: [u8]) -> u32 {
     let (verb, mode, window): (str, Option<simdeck.Mode>, bool) = match job.action {
         .Start { mode, window } => ("start", .Some(mode), window)
         .Switch { mode, window } => ("switch", .Some(mode), window)
+        .Restart { mode, window } => ("restart", .Some(mode), window)
         .Stop => ("stop", .None, false)
     }
     write_json(mut out, std.json.encode(Ask { path: "/api/devices/$platform/${job.id}/$verb", mode, window }))
 }
 
 @derive(std.Json)
-priv struct Shown { platform: simdeck.Platform, id: str }
+priv struct Live { platform: simdeck.Platform, id: str, shown: bool }
 
-/// Writes the device whose screen the page must show, and answers its length, or 0 for none.
-@export("live_screen")
-pub fn live_screen(handle: u64, mut out: [u8]) -> u32 {
+/// Writes the open screens, shown or not, and answers their length.
+@export("live_screens")
+pub fn live_screens(handle: u64, mut out: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
     defer { std.hot.box_put<State>(handle, move s) }
-    let .Some(screen) = s.model.live_screen() else { return 0u32 }
-    write_json(mut out, std.json.encode(Shown { platform: screen.platform, id: screen.id }))
+    let live: Vec<Live> = []
+    for platform in [simdeck.Platform.Ios, simdeck.Platform.Android] {
+        if s.model.live_screen_of(platform) is .Some(screen) { live.push(Live { platform, id: screen.id.clone(), shown: platform == s.model.shown }) }
+    }
+    write_json(mut out, std.json.encode(live))
 }
 
 @export("take_press")

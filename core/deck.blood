@@ -176,12 +176,17 @@ pub fn keep_reading(avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
 }
 
 /// Carries out one job on the device as it is when the job starts.
-pub fn run_job(job: Job, avd_dir: str) -> Option<str> needs { Tools, std.sys.Fs } {
+pub fn run_job(job: Job, avd_dir: str, tools_dir: str) -> Option<str> needs { Tools, std.sys.Fs } {
     try {
         let devices = read_devices(job.platform, avd_dir)?
         let .Some(device) = devices.find({ d => d.id == job.id }) else { return .Some("no such device") }
-        let ram_mb = if android.read_avds(avd_dir).find({ a => a.name == job.id }) is .Some(a) { a.ram_mb } else { 0 }
-        for argv in plan(device, job.action, ram_mb)? {
+        let avd = android.read_avds(avd_dir).find({ a => a.name == job.id })
+        let steps = plan(device, job.action, if avd is .Some(a) { a.ram_mb } else { 0 })?
+        if job.platform is .Android && avd is .Some(a) && job.action is .Start { mode, window } && resume.command(a, mode, window, tools_dir) is .Some(argv) {
+            // Otherwise the fresh boot below.
+            if (try Tools.run(argv, ACTION_LIMIT_S)).is_ok() { return .None }
+        }
+        for argv in steps {
             let _ = Tools.run(argv, ACTION_LIMIT_S)?
         }
         .None
@@ -191,9 +196,9 @@ pub fn run_job(job: Job, avd_dir: str) -> Option<str> needs { Tools, std.sys.Fs 
     }
 }
 
-pub fn work(avd_dir: str) needs { Deck, Tools, std.sys.Fs } {
+pub fn work(avd_dir: str, tools_dir: str) needs { Deck, Tools, std.sys.Fs } {
     while Deck.next_job() is .Some(job) {
-        let error = run_job(job, avd_dir)
+        let error = run_job(job, avd_dir, tools_dir)
         // First, or the list would show the job done on a device in its old state.
         refresh(job.platform, avd_dir)
         Deck.finish(job.id, error)

@@ -1,4 +1,4 @@
-/// What passes between the window, on the main thread, and the task that holds the open screen.
+/// What passes between the window, on the main thread, and the tasks that hold the open screens, one per platform.
 namespace simdeck.app
 
 pub enum Ask {
@@ -20,35 +20,54 @@ pub enum News {
 }
 
 pub shareable service Stage {
-    fn ask(move ask: Ask)
+    fn ask(platform: simdeck.Platform, move ask: Ask)
     /// Waits for the next ask; None once closed.
-    fn next() -> Option<Ask>
+    fn next(platform: simdeck.Platform) -> Option<Ask>
     /// The next ask if one comes within `ns`.
-    fn next_within(ns: u64) -> Option<Ask>
+    fn next_within(platform: simdeck.Platform, ns: u64) -> Option<Ask>
     fn closed() -> bool
     /// Replaces the news not yet taken, and hands it back.
-    fn tell(move news: News) -> Option<News>
-    fn news() -> Option<News>
+    fn tell(platform: simdeck.Platform, move news: News) -> Option<News>
+    fn news(platform: simdeck.Platform) -> Option<News>
     fn close()
 }
 
 pub layer Stage.Memory: Stage {
-    let asks: std.sync.Channel<Ask> = std.sync.Channel.new<Ask>(0)
-    defer drop_asks(move asks)
-    let latest: std.sync.Channel<News> = std.sync.Channel.new<News>(0)
-    defer drop_latest(move latest)
+    let ios_asks: std.sync.Channel<Ask> = std.sync.Channel.new<Ask>(0)
+    defer drop_asks(move ios_asks)
+    let android_asks: std.sync.Channel<Ask> = std.sync.Channel.new<Ask>(0)
+    defer drop_asks(move android_asks)
+    let ios_news: std.sync.Channel<News> = std.sync.Channel.new<News>(0)
+    defer drop_latest(move ios_news)
+    let android_news: std.sync.Channel<News> = std.sync.Channel.new<News>(0)
+    defer drop_latest(move android_news)
 
-    fn ask(move ask: Ask) { let _ = asks.try_send(move ask) }
-    fn next() -> Option<Ask> { (try asks.recv()).ok() }
-    fn next_within(ns: u64) -> Option<Ask> { asks.recv_timeout(ns).ok() }
-    fn closed() -> bool { asks.is_closed() }
-    fn tell(move news: News) -> Option<News> {
-        let old = latest.try_recv().ok()
-        let _ = latest.try_send(move news)
-        move old
+    fn ask(platform: simdeck.Platform, move ask: Ask) {
+        let _ = match platform { .Ios => ios_asks.try_send(move ask), .Android => android_asks.try_send(move ask) }
     }
-    fn news() -> Option<News> { latest.try_recv().ok() }
-    fn close() { std.sync.Channel.close(asks) }
+    fn next(platform: simdeck.Platform) -> Option<Ask> {
+        match platform { .Ios => (try ios_asks.recv()).ok(), .Android => (try android_asks.recv()).ok() }
+    }
+    fn next_within(platform: simdeck.Platform, ns: u64) -> Option<Ask> {
+        match platform { .Ios => ios_asks.recv_timeout(ns).ok(), .Android => android_asks.recv_timeout(ns).ok() }
+    }
+    fn closed() -> bool { ios_asks.is_closed() }
+    fn tell(platform: simdeck.Platform, move news: News) -> Option<News> {
+        match platform { .Ios => replace(ios_news, move news), .Android => replace(android_news, move news) }
+    }
+    fn news(platform: simdeck.Platform) -> Option<News> {
+        match platform { .Ios => ios_news.try_recv().ok(), .Android => android_news.try_recv().ok() }
+    }
+    fn close() {
+        std.sync.Channel.close(ios_asks)
+        std.sync.Channel.close(android_asks)
+    }
+}
+
+priv fn replace(latest: std.sync.Channel<News>, move news: News) -> Option<News> {
+    let old = latest.try_recv().ok()
+    let _ = latest.try_send(move news)
+    move old
 }
 
 priv fn drop_asks(move asks: std.sync.Channel<Ask>) { std.sync.Channel.release(move asks) }
@@ -56,27 +75,27 @@ priv fn drop_asks(move asks: std.sync.Channel<Ask>) { std.sync.Channel.release(m
 priv fn drop_latest(move latest: std.sync.Channel<News>) { std.sync.Channel.release(move latest) }
 
 /// Tells `news`, and drops what the window did not take in time.
-pub fn tell(move news: News) needs { Stage, simdeck.sim.Apple } {
-    if Stage.tell(move news) is .Some(old) { drop_news(old) }
+pub fn tell(platform: simdeck.Platform, move news: News) needs { Stage, simdeck.sim.Apple } {
+    if Stage.tell(platform, move news) is .Some(old) { drop_news(old) }
 }
 
 pub fn drop_news(news: News) needs { simdeck.sim.Apple } {
     if news is .Picture { object, .. } { simdeck.sim.Apple.release(object) }
 }
 
-/// Holds the screens asked for, one at a time, until the stage closes.
-pub fn hold_screens(tools_dir: str) needs { Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
-    let next = Stage.next()
+/// Holds the screens asked for on `platform`, one at a time, until the stage closes.
+pub fn hold_screens(platform: simdeck.Platform, tools_dir: str) needs { Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let next = Stage.next(platform)
     while move next is .Some(ask) {
         next = match move ask {
             .Open { turn, screen, keyboard } => {
-                match screen.platform {
+                match platform {
                     .Ios => simdeck.app.ios.hold(turn, screen.id, keyboard)
                     .Android => simdeck.app.android.hold(turn, screen.id, tools_dir)
                 }
             }
             // Meant for a screen already left.
-            _ => Stage.next()
+            _ => Stage.next(platform)
         }
     }
 }

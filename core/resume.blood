@@ -1,0 +1,39 @@
+/// Starts an emulator again from the state it saved when it last stopped.
+namespace simdeck.resume
+
+/// The emulator's options for `avd` when its last session saved its state on leaving, else none.
+pub fn saved_options(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let launch = "$folder/emu-launch-params.txt"
+    let started = try { std.sys.Fs.stat(launch)?.modified.ns } catch { std.sys.IoError { .. } => return [] }
+    let saved = try { std.sys.Fs.stat("$folder/snapshots/default_boot/snapshot.pb")?.modified.ns } catch { std.sys.IoError { .. } => return [] }
+    // An older state would also bring back the disk as it was before that session.
+    if saved < started { return [] }
+    // The folder it ran in, the emulator, the number of words, then the words.
+    let lines = (std.sys.Fs.read_text(launch) ?? "").lines()
+    if lines.len() < 4 { return [] }
+    lines.slice(4, lines.len())
+}
+
+/// The command that brings the saved state back, or None when it does not fit this start.
+pub fn command(avd: simdeck.android.Avd, mode: simdeck.Mode, window: bool, tools_dir: str) -> Option<Vec<str>> {
+    let saved = avd.saved_options
+    if tools_dir.is_empty() || value_of(saved, "-avd") != .Some(avd.name.clone()) { return .None }
+    // Neither can change on a resumed guest.
+    if saved.contains("-lowram") != (mode is .Light) { return .None }
+    if value_of(saved, "-memory") != .Some("${simdeck.avd_memory(mode, avd.ram_mb)}") { return .None }
+    let argv: Vec<str> = ["$tools_dir/android-resume.sh", avd.name.clone()]
+    let skip = false
+    for word in saved {
+        if skip { skip = false; continue }
+        if word == "-avd" || word == "-port" { skip = true; continue }
+        if word == "-no-snapshot-load" || word == "-no-window" { continue }
+        argv.push(word.clone())
+    }
+    if !window { argv.push("-no-window") }
+    .Some(argv)
+}
+
+priv fn value_of(words: Vec<str>, option: str) -> Option<str> {
+    for i in 1..words.len() { if words[i - 1] == option { return .Some(words[i].clone()) } }
+    .None
+}

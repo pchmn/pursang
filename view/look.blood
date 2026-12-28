@@ -43,7 +43,7 @@ fn Tone.style(t: Tone) -> ui.Style {
 }
 
 @derive(Copy, Eq)
-enum Sign { Play, Stop, Leave, Back, Home, Recents }
+enum Sign { Play, Stop, Restart, Leave, Back, Home, Recents }
 
 /// Drawn here: the page has no system symbols.
 fn sign(mut v: ui.View<Msg>, key: str, what: Sign, size: f32, color: ui.Color) {
@@ -59,6 +59,11 @@ fn sign(mut v: ui.View<Msg>, key: str, what: Sign, size: f32, color: ui.Color) {
                 c.line(spot(size, 0.4, 0.5), spot(size, 0.58, 0.5), fat)
             }
             .Stop => c.line(spot(size, 0.5, 0.24), spot(size, 0.5, 0.76), ui.canvas.StrokeStyle { width: size * 0.52, ink: color })
+            .Restart => {
+                c.arc(spot(size, 0.5, 0.54), size * 0.36, -0.45, 4.75, pen)
+                c.line(spot(size, 0.88, 0.1), spot(size, 0.88, 0.37), pen)
+                c.line(spot(size, 0.88, 0.37), spot(size, 0.61, 0.37), pen)
+            }
             .Leave => {
                 c.line(spot(size, 0.6, 0.2), spot(size, 0.32, 0.5), pen)
                 c.line(spot(size, 0.32, 0.5), spot(size, 0.6, 0.8), pen)

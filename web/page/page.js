@@ -5,6 +5,8 @@ const READ_EVERY_MS = 3000
 const RETRY_SCREEN_MS = 3000
 // Long enough to come back to a page left for a moment without starting the capture again.
 const HIDDEN_SCREEN_MS = 20_000
+// An Android screen takes about a second to open: it stays open behind the other platform's. An iOS one opens at once.
+const LEFT_SCREEN_MS = 300_000
 const SCREEN_SLOT = 1
 // In the fragment, which the browser never sends.
 const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
@@ -49,7 +51,7 @@ async function main() {
       const bytes = new Uint8Array(await answer.arrayBuffer())
       if (!withBytes(bytes, (at, length) => exports.load_listing(handle, at, length))) return notice('This page does not match the server: reload it.')
       surface.redraw()
-      followScreen()
+      followScreens()
     } catch {
       notice('The server does not answer. Trying again…')
     } finally {
@@ -70,54 +72,72 @@ async function main() {
   }
 
   let relay = null
-  let screen = null
+  let shown = null
   let rect = null
   let hiddenSince = 0
-  const closeScreen = () => {
-    screen?.opened?.close()
-    clearTimeout(screen?.retry)
-    screen = null
+  // By platform.
+  const screens = new Map()
+  const note = (screen, text) => {
+    screen.note = text
+    if (screen === shown) noteScreen(text)
   }
-  const connectScreen = async wanted => {
-    noteScreen('Connecting to the screen…')
+  const closeScreen = screen => {
+    screens.delete(screen.platform)
+    screen.opened?.close()
+    clearTimeout(screen.retry)
+  }
+  const isOpen = screen => screens.get(screen.platform) === screen
+  const connectScreen = async screen => {
+    const retry = () => { screen.retry = setTimeout(connectScreen, RETRY_SCREEN_MS, screen) }
+    note(screen, 'Connecting to the screen…')
     try {
       relay ??= `ws://127.0.0.1:${(await (await ask('/api/screens')).json()).port}`
     } catch {
-      if (screen === wanted) wanted.retry = setTimeout(connectScreen, RETRY_SCREEN_MS, wanted)
+      if (isOpen(screen)) retry()
       return
     }
-    if (screen !== wanted) return
-    wanted.opened = openScreen({
-      relay, token, platform: wanted.platform, id: wanted.id,
-      onPicture: () => noteScreen(''),
+    if (!isOpen(screen)) return
+    screen.opened = openScreen({
+      relay, token, platform: screen.platform, id: screen.id,
+      onPicture: () => note(screen, ''),
       onClosed: why => {
-        wanted.opened = null
-        noteScreen(why || 'The screen was lost. Trying again…')
-        wanted.retry = setTimeout(connectScreen, RETRY_SCREEN_MS, wanted)
+        screen.opened = null
+        note(screen, why || 'The screen was lost. Trying again…')
+        retry()
       },
     })
-    wanted.opened.place(rect)
+    screen.opened.place(screen === shown ? rect : null)
   }
-  // Opens, changes or closes the screen to match what the interface shows.
-  const followScreen = () => {
-    if (ui.dead) return closeScreen()
-    const wanted = hiddenSince && Date.now() - hiddenSince > HIDDEN_SCREEN_MS ? null : take(exports.live_screen)
-    if (wanted?.id === screen?.id && wanted?.platform === screen?.platform) return
-    closeScreen()
+  // Opens, changes or closes the screens to match the interface.
+  const followScreens = () => {
+    const live = ui.dead || (hiddenSince && Date.now() - hiddenSince > HIDDEN_SCREEN_MS) ? [] : take(exports.live_screens)
+    for (const screen of [...screens.values()]) {
+      const wanted = live.find(({ platform, id }) => platform === screen.platform && id === screen.id)
+      screen.leftAt = wanted?.shown ? null : screen.leftAt ?? Date.now()
+      const kept = wanted?.shown || (wanted && screen.platform === 'android' && Date.now() - screen.leftAt < LEFT_SCREEN_MS)
+      if (!kept) closeScreen(screen)
+    }
+    const wanted = live.find(screen => screen.shown)
+    const before = shown
+    shown = wanted ? screens.get(wanted.platform) ?? null : null
+    if (shown && shown === before) return
+    before?.opened?.place(null)
+    if (shown) return noteScreen(shown.note)
     if (!wanted) return
-    screen = wanted
-    void connectScreen(wanted)
+    shown = { platform: wanted.platform, id: wanted.id }
+    screens.set(shown.platform, shown)
+    void connectScreen(shown)
   }
   surface.onFrame = frame => {
     const slot = frame.surfaces.find(({ slotId, visible }) => slotId === SCREEN_SLOT && visible)
     rect = slot ? slot.rect : null
-    screen?.opened?.place(rect)
+    shown?.opened?.place(rect)
   }
 
   const sendJobs = async () => {
     if (ui.dead) return
-    followScreen()
-    for (let button = take(exports.take_press); button; button = take(exports.take_press)) screen?.opened?.press(button)
+    followScreens()
+    for (let button = take(exports.take_press); button; button = take(exports.take_press)) shown?.opened?.press(button)
     for (let job = take(exports.take_job); job; job = take(exports.take_job)) {
       // A refusal means another action holds the device: the next reading shows which.
       await ask(job.path, { method: 'POST', body: JSON.stringify({ mode: job.mode, window: job.window }) }).catch(() => {})
@@ -131,7 +151,7 @@ async function main() {
     hiddenSince = document.hidden ? Date.now() : 0
     readIfShown()
   })
-  setInterval(() => document.hidden ? followScreen() : readIfShown(), READ_EVERY_MS)
+  setInterval(() => document.hidden ? followScreens() : readIfShown(), READ_EVERY_MS)
   await read()
 }
 

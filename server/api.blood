@@ -18,6 +18,7 @@ const SWITCH: u32 = 3
 const PAGE: u32 = 4
 const PAGE_FILE: u32 = 5
 const SCREENS: u32 = 6
+const RESTART: u32 = 7
 
 // The only files served, so a path cannot reach another one.
 const PAGE_FILES: [(str, str); 15] = [
@@ -46,6 +47,7 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
         b.add(.Post, "/api/devices/{platform}/{id}/start", START)?
         b.add(.Post, "/api/devices/{platform}/{id}/stop", STOP)?
         b.add(.Post, "/api/devices/{platform}/{id}/switch", SWITCH)?
+        b.add(.Post, "/api/devices/{platform}/{id}/restart", RESTART)?
         b.add(.Get, "/", PAGE)?
         b.add(.Get, "/{file}", PAGE_FILE)?
     }
@@ -86,7 +88,8 @@ priv fn read_job(req: http.Request) -> simdeck.Job fails { http.Answered } {
     }
     let action: simdeck.Action = if req.route_id == STOP { .Stop } else {
         let wanted = req.json<ModeRequest>()?
-        if req.route_id == START { .Start { mode: wanted.mode, window: wanted.window } } else { .Switch { mode: wanted.mode, window: wanted.window } }
+        let (mode, window) = (wanted.mode, wanted.window)
+        if req.route_id == START { .Start { mode, window } } else if req.route_id == RESTART { .Restart { mode, window } } else { .Switch { mode, window } }
     }
     simdeck.Job { platform, id: req.param(1) ?? "", action }
 }

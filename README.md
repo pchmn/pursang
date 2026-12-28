@@ -18,7 +18,7 @@ open dist/simdeck.app
 | `server` | the local server: `core` over HTTP, and the page's files |
 | `web` | the page: `view` in WebAssembly, and the JavaScript around it |
 | `sim` | an iOS simulator's screen, touches and keys, through Xcode's private frameworks; follows what [serve-sim](https://github.com/expo/expo-device-hub/tree/main/packages/serve-sim) (Apache-2.0) found of them |
-| `tools` | what shares an Android screen: [scrcpy](https://github.com/Genymobile/scrcpy)'s server, which `build.sh` downloads |
+| `tools` | what resumes an emulator, and what shares its screen: [scrcpy](https://github.com/Genymobile/scrcpy)'s server, which `build.sh` downloads |
 | `ivin` | the ivin plugin, which starts the server and shows its page |
 
 In `web/page`, `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window.js` and `ui.wgsl` come from Blood 0.0.25 (`pkg/ui/web/js`, `pkg/ui/linux/shaders.wgsl.inc`; see its `LICENSE`). Lines marked `simdeck:` in `host.js` and `window.js` are ours, and `host.js` no longer starts by itself: copy them again with the toolchain's version.
@@ -29,6 +29,10 @@ In `web/page`, `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window
 ln -s "$PWD/ivin" ~/.ivin/plugins/simdeck
 ivin settings set simdeck.folder "$PWD/dist"
 ```
+
+## Starting an emulator
+
+An emulator saves its state when it stops. The next start resumes it, apps open included, when that state comes from its last session and has the same mode and RAM. Otherwise it boots afresh through avdslim, which cannot resume. `restart` always boots afresh.
 
 ## Server
 
@@ -41,6 +45,7 @@ Every request to the API needs `Authorization: Bearer <token>`.
 | `GET /api/devices` | |
 | `POST /api/devices/{ios\|android}/{id}/start` | `{"mode": "light"\|"full", "window": false}` |
 | `POST /api/devices/{ios\|android}/{id}/switch` | the same |
+| `POST /api/devices/{ios\|android}/{id}/restart` | the same |
 | `POST /api/devices/{ios\|android}/{id}/stop` | |
 | `GET /api/screens` | |
 
