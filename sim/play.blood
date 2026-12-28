@@ -1,0 +1,73 @@
+/// What a user does on a simulator beyond a touch: Home, a key's name, a text, a paste.
+namespace simdeck.sim
+
+const COMMAND: u32 = 0xe3
+const SHIFT_KEY: u32 = 0xe1
+const OPTION_KEY: u32 = 0xe2
+const LETTER_V: u32 = 0x19
+
+/// Presses and releases a key while `held` ones are down.
+pub fn Input.strike(mut i: Input, usage: u32, held: Vec<u32>) needs { Apple, Kit } {
+    for h in held { i.key(true, h) }
+    i.key(true, usage)
+    i.key(false, usage)
+    for h in held { i.key(false, h) }
+}
+
+/// Types `text`; from the first character that no key makes, such as an emoji, it is pasted.
+pub fn Input.type_text(mut i: Input, id: str, text: str, keyboard: Keyboard) needs { Apple, Kit, simdeck.Tools, std.sys.Stdio, std.sys.Clock } {
+    let american = types_american(id)
+    let at: u64 = 0
+    while at < text.len() {
+        let char = std.text.scalar_at(text, at)
+        let strokes = keyboard.strokes_for(char, american)
+        if strokes.is_empty() {
+            i.paste_text(id, text[at..text.len()])
+            return
+        }
+        for stroke in strokes {
+            let held: Vec<u32> = []
+            if stroke.shift { held.push(SHIFT_KEY) }
+            if stroke.option { held.push(OPTION_KEY) }
+            i.strike(stroke.usage, held)
+        }
+        at += if char < 0x80 { 1 } else if char < 0x800 { 2 } else if char < 0x10000 { 3 } else { 4 }
+    }
+}
+
+/// Presses the key that makes `char` with `held` ones down, as in Cmd+A.
+pub fn Input.shortcut(mut i: Input, id: str, char: u32, held: Vec<u32>, keyboard: Keyboard) needs { Apple, Kit, simdeck.Tools } {
+    let strokes = keyboard.strokes_for(char, types_american(id))
+    if strokes.len() == 1 { i.strike(strokes[0].usage, held) }
+}
+
+// A keyboard for two languages, which iOS gives a new French simulator, types as an American one whatever the Mac's.
+priv fn types_american(id: str) -> bool needs { simdeck.Tools } {
+    let command = "plutil -extract KeyboardsCurrentAndNext.0 raw \"$$HOME/Library/Developer/CoreSimulator/Devices/$0/data/Library/Preferences/com.apple.keyboard.preferences.plist\""
+    (simdeck.Tools.run(["/bin/sh", "-c", command, id.clone()], simdeck.READ_LIMIT_S) ?? "").starts_with("en_US")
+}
+
+pub fn Input.paste_text(mut i: Input, id: str, text: str) needs { Apple, Kit, simdeck.Tools, std.sys.Stdio, std.sys.Clock } {
+    // simctl reads the text as Mac Roman without a UTF-8 locale.
+    run(["/bin/sh", "-c", "printf %s \"$1\" | LC_ALL=en_US.UTF-8 xcrun simctl pbcopy \"$0\"", id.clone(), text.clone()])
+    i.strike(LETTER_V, [COMMAND])
+    // The app reads the clipboard later: a key sent at once would pass before the text.
+    std.sys.Clock.sleep(std.time.millis(150))
+}
+
+/// Pastes what the Mac's clipboard holds, pictures included.
+pub fn Input.paste_clipboard(mut i: Input, id: str) needs { Apple, Kit, simdeck.Tools, std.sys.Stdio } {
+    run(["xcrun", "simctl", "pbsync", "host", id.clone()])
+    i.strike(LETTER_V, [COMMAND])
+}
+
+/// Xcode 26 drops the home button's own message.
+pub fn go_home(id: str) needs { simdeck.Tools, std.sys.Stdio } {
+    run(["xcrun", "simctl", "launch", id.clone(), "com.apple.springboard"])
+}
+
+priv fn run(command: Vec<str>) needs { simdeck.Tools, std.sys.Stdio } {
+    let _ = simdeck.Tools.run(command, simdeck.READ_LIMIT_S) catch {
+        simdeck.ToolError { message, .. } => { std.sys.Stdio.eprintln("simdeck: $message"); "" }
+    }
+}

@@ -7,6 +7,9 @@ pub struct Point { x: f64, y: f64 }
 @repr(C) @derive(Copy)
 pub struct Time { value: i64, timescale: i32, flags: u32, epoch: i64 }
 
+@repr(C) @derive(Copy)
+pub struct Decoded { call: u64, context: u64 }
+
 // Shareable: these take calls from any thread, and one task alone uses each object made with them.
 pub shareable extern service Apple {
     fn calloc(count: u64, size: u64) -> u64 = "calloc"
@@ -26,10 +29,13 @@ pub shareable extern service Apple {
     fn send_input(object: u64, selector: u64, message: u64, free_when_done: bool, queue: u64, done: u64) = "objc_msgSend"
     fn utf8(object: u64, selector: u64) -> Option<std.ffi.CStr> = "objc_msgSend"
     fn copy_data(object: u64, selector: u64, @ptr mut to: [u8], length: u64) = "objc_msgSend"
+    fn keep_bytes(to: u64, @ptr from: [u8], size: u64) -> u64 = "memcpy"
     fn retain(object: u64) -> u64 = "CFRetain"
     fn release(object: u64) = "CFRelease"
 
     fn surface_seed(surface: u64) -> u32 = "IOSurfaceGetSeed"
+    fn surface_width(surface: u64) -> u64 = "IOSurfaceGetWidth"
+    fn surface_height(surface: u64) -> u64 = "IOSurfaceGetHeight"
     fn wrap_surface(allocator: u64, surface: u64, attributes: u64, mut out: u64) -> i32 = "CVPixelBufferCreateWithIOSurface"
     fn width_of(picture: u64) -> u64 = "CVPixelBufferGetWidth"
     fn height_of(picture: u64) -> u64 = "CVPixelBufferGetHeight"
@@ -44,6 +50,24 @@ pub shareable extern service Apple {
     fn encode(encoder: u64, picture: u64, move at: Time, move duration: Time, options: u64, frame: u64, flags: u64) -> i32 = "VTCompressionSessionEncodeFrame"
     fn finish(encoder: u64, move until: Time) -> i32 = "VTCompressionSessionCompleteFrames"
     fn invalidate(encoder: u64) = "VTCompressionSessionInvalidate"
+
+    fn describe_h264(allocator: u64, count: u64, @ptr sets: [u64], @ptr sizes: [u64], length_bytes: i32, mut out: u64) -> i32 = "CMVideoFormatDescriptionCreateFromH264ParameterSets"
+    fn make_block(allocator: u64, memory: u64, size: u64, block_allocator: u64, source: u64, from: u64, length: u64, flags: u32, mut out: u64) -> i32 = "CMBlockBufferCreateWithMemoryBlock"
+    fn fill_block(@ptr from: [u8], block: u64, at: u64, length: u64) -> i32 = "CMBlockBufferReplaceDataBytes"
+    fn make_sample(allocator: u64, data: u64, format: u64, samples: i64, timings: i64, timing: u64, sizes: i64, size: u64, mut out: u64) -> i32 = "CMSampleBufferCreateReady"
+    fn open_decoder(allocator: u64, format: u64, specification: u64, attributes: u64, decoded: Decoded, mut out: u64) -> i32 = "VTDecompressionSessionCreate"
+    @c_symbol("simdeck_frame_decoded")
+    fn decoded() -> std.ffi.CFn<fn(u64, u64, i32, u32, u64, u64, u64) -> ()>
+    fn decode(decoder: u64, sample: u64, flags: u32, frame: u64, info: u64) -> i32 = "VTDecompressionSessionDecodeFrame"
+    fn stop_decoder(decoder: u64) = "VTDecompressionSessionInvalidate"
+
+    fn keyboard_source() -> u64 = "TISCopyCurrentKeyboardInputSource"
+    fn keyboard_layout() -> u64 = "TISCopyCurrentKeyboardLayoutInputSource"
+    fn find_sources(properties: u64, installed: bool) -> u64 = "TISCreateInputSourceList"
+    fn layout_property(source: u64, key: u64) -> u64 = "TISGetInputSourceProperty"
+    fn bytes_of(data: u64) -> u64 = "CFDataGetBytePtr"
+    fn keyboard_type() -> u8 = "LMGetKbdType"
+    fn translate_key(layout: u64, key: u16, action: u16, mods: u32, keyboard: u32, options: u32, mut dead: u32, room: u64, mut length: u64, @ptr mut out: [u16]) -> i32 = "UCKeyTranslate"
 
     fn sample_data(sample: u64) -> u64 = "CMSampleBufferGetDataBuffer"
     fn sample_format(sample: u64) -> u64 = "CMSampleBufferGetFormatDescription"

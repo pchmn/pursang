@@ -1,6 +1,6 @@
 # simdeck
 
-Lists, starts and stops iOS simulators and Android emulators, in light mode (less RAM) or full mode, and shows their screen in its page, with touch and keyboard. Written in Blood 0.0.25: one interface, drawn by a Mac app and by a page in WebAssembly that the ivin plugin shows.
+Lists, starts and stops iOS simulators and Android emulators, in light mode (less RAM) or full mode, and shows their screen in its window, with touch and keyboard. Written in Blood 0.0.25: one interface, drawn by a Mac app and by a page in WebAssembly that the ivin plugin shows.
 
 Needs an Apple silicon Mac, Xcode 26, the Android SDK, [simslim](https://github.com/MobAI-App/simslim) and [avdslim](https://github.com/kdbhalala/avdslim). To build the page, `wasm-ld` too (`brew install lld`).
 
@@ -14,7 +14,7 @@ open dist/simdeck.app
 |---|---|
 | `core` | the devices, the tools that drive them, the jobs under way |
 | `view` | the interface, with no access to the machine |
-| `app` | the Mac app: `view` over `core`, in one process |
+| `app` | the Mac app: `view` over `core`, in one process. It draws an iOS simulator's own surface, with no video in between, and decodes scrcpy's video for Android |
 | `server` | the local server: `core` over HTTP, and the page's files |
 | `web` | the page: `view` in WebAssembly, and the JavaScript around it |
 | `sim` | an iOS simulator's screen, touches and keys, through Xcode's private frameworks; follows what [serve-sim](https://github.com/expo/expo-device-hub/tree/main/packages/serve-sim) (Apache-2.0) found of them |
@@ -46,4 +46,4 @@ Every request to the API needs `Authorization: Bearer <token>`.
 
 An action answers `202` at once, or `409` while another runs on the device. Follow it in the list: `busy` says what is under way, `error` how the last one failed. `window` opens the tool's own window; without it the device runs headless.
 
-`GET /api/screens` gives the port of the screens. A screen is one WebSocket, `ws://127.0.0.1:<port>/{ios|android}/{id}` with the subprotocol `simdeck.<token>`: the capture runs while it is open, four at a time at most. An iOS screen sends H.264, each binary message opening with 1 (the decoder's `avcC` description), 2 (a key frame) or 3 (another frame); it takes touches, keys and Home as `server/ios.blood` reads them, and pastes any text sent to it. An Android one passes scrcpy's video and control bytes through. Either can answer `{"error"}`.
+`GET /api/screens` gives the port of the screens. A screen is one WebSocket, `ws://127.0.0.1:<port>/{ios|android}/{id}` with the subprotocol `simdeck.<token>`: the capture runs while it is open, four at a time at most. An iOS screen sends H.264, each binary message opening with 1 (the decoder's `avcC` description), 2 (a key frame) or 3 (another frame); it takes touches, keys, characters and Home as `server/ios.blood` reads them, and pastes any text sent to it. An Android one passes scrcpy's video and control bytes through. Either can answer `{"error"}`.

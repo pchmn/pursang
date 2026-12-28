@@ -1,0 +1,67 @@
+/// A simulator has no wheel: a finger drags the content instead, as in web/page/ios.js.
+namespace simdeck.app.wheel
+
+@derive(Copy, Eq, Show)
+pub struct Move { pub phase: simdeck.view.Phase, pub x: f32, pub y: f32 }
+
+const STEP_NS: u64 = 16_000_000
+const IDLE_NS: u64 = 100_000_000
+// Dragging from the very edge would open the notifications or go home.
+const MARGIN: f32 = 0.08
+const MAX_LEFT: f32 = 4.0
+const NOTHING: f32 = 0.000001
+
+@derive(Copy)
+pub struct Wheel {
+    at: Option<(f32, f32)> = .None
+    anchor: (f32, f32)
+    left: (f32, f32)
+    scrolled: u64 = 0
+    stepped: u64 = 0
+    turning: bool = false
+}
+
+priv fn inside(v: f32) -> f32 { v.max(MARGIN).min(1.0 - MARGIN) }
+priv fn capped(v: f32) -> f32 { v.max(0.0 - MAX_LEFT).min(MAX_LEFT) }
+
+pub fn Wheel.scroll(mut w: Wheel, x: f32, y: f32, dx: f32, dy: f32, now: u64) {
+    w.scrolled = now
+    w.left = (capped(w.left.0 + dx), capped(w.left.1 + dy))
+    if w.turning { return }
+    w.turning = true
+    w.anchor = (inside(x), inside(y))
+}
+
+/// Ends the drag under way.
+pub fn Wheel.lift(mut w: Wheel) -> Vec<Move> {
+    let moves: Vec<Move> = if w.at is .Some((x, y)) { [Move { phase: .Up, x, y }] } else { [] }
+    w.at = .None
+    w.left = (0.0, 0.0)
+    w.turning = false
+    moves
+}
+
+/// The finger's next moves, to ask for often.
+pub fn Wheel.step(mut w: Wheel, now: u64) -> Vec<Move> {
+    if !w.turning || now - w.stepped < STEP_NS { return [] }
+    w.stepped = now
+    if w.left == (0.0, 0.0) { return if now - w.scrolled > IDLE_NS { w.lift() } else { [] } }
+    let .Some((x, y)) = w.at else {
+        w.at = .Some(w.anchor)
+        return [Move { phase: .Down, x: w.anchor.0, y: w.anchor.1 }]
+    }
+    let next = (inside(x - w.left.0), inside(y - w.left.1))
+    w.left = (settled(w.left.0 - (x - next.0)), settled(w.left.1 - (y - next.1)))
+    w.at = .Some(next)
+    let moves = [Move { phase: .Move, x: next.0, y: next.1 }]
+    if w.left != (0.0, 0.0) {
+        // Out of room: lift, and take the content again from the other side.
+        moves.push(Move { phase: .Up, x: next.0, y: next.1 })
+        w.at = .None
+        w.anchor = (other_side(w.left.0, next.0), other_side(w.left.1, next.1))
+    }
+    moves
+}
+
+priv fn settled(v: f32) -> f32 { if v.abs() < NOTHING { 0.0 } else { v } }
+priv fn other_side(left: f32, at: f32) -> f32 { if left > 0.0 { 1.0 - MARGIN } else if left < 0.0 { MARGIN } else { at } }

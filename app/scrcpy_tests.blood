@@ -1,0 +1,28 @@
+namespace simdeck.app.tests
+
+test "a touch, a key and a text are written as scrcpy reads them" {
+    let size = (101u32, 201u32)
+    let down = simdeck.app.scrcpy.touch(.Down, 0.5, 1.0, size)
+    assert down.len() == 32
+    assert down[0] == 2 && down[1] == 0 && down[13] == 50 && down[17] == 200 && down[19] == 101 && down[21] == 201 && down[22] == 0xff
+    assert simdeck.app.scrcpy.scroll(0.0, 0.0, 0.0, 1.0, size).len() == 21
+    assert simdeck.app.scrcpy.press(3, 0).len() == 28
+    assert simdeck.app.scrcpy.text("a") == [1, 0, 0, 0, 1, 0x61]
+    assert simdeck.app.scrcpy.text("é")[0] == 1
+    assert simdeck.app.scrcpy.text("🚀")[0] == 9
+}
+
+test "a wheel drags a finger, lifts it out of room, and lets go once idle" {
+    let ms: u64 = 1_000_000
+    let wheel = simdeck.app.wheel.Wheel { anchor: (0.5, 0.5), left: (0.0, 0.0) }
+    wheel.scroll(0.5, 0.5, 0.0, 0.6, 1000 * ms)
+    assert wheel.step(1000 * ms)[0].phase is .Down
+    let moves = wheel.step(1020 * ms)
+    assert moves.len() == 2 && moves[0].phase is .Move && moves[1].phase is .Up
+    let again = wheel.step(1040 * ms)
+    assert again[0].phase is .Down && again[0].y > 0.9
+    assert wheel.step(1060 * ms).len() == 1
+    assert wheel.step(1080 * ms).is_empty()
+    assert wheel.step(1200 * ms)[0].phase is .Up
+    assert wheel.step(1220 * ms).is_empty()
+}

@@ -1,16 +1,20 @@
 Package {
     name: "simdeck.sim"
     caps: []
+    deps: [Dep { name: "simdeck" }]
     ffi: Ffi {
         symbols: [
             "@indirect", "calloc", "free", "memcpy", "dlopen", "dlsym"
             "objc_getClass", "sel_registerName", "objc_msgSend", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
             "CFRetain", "CFRelease"
-            "IOSurfaceGetSeed", "CVPixelBufferCreateWithIOSurface", "CVPixelBufferGetWidth", "CVPixelBufferGetHeight"
+            "IOSurfaceGet*", "CVPixelBufferCreateWithIOSurface", "CVPixelBufferGetWidth", "CVPixelBufferGetHeight"
             "VTCompressionSession*", "VTSessionSetProperty"
             "CMSampleBufferGet*", "CMBlockBufferGetDataLength", "CMBlockBufferCopyDataBytes", "CMFormatDescriptionGetExtension"
-            "simdeck_frame_encoded"
+            "VTDecompressionSession*", "CMVideoFormatDescriptionCreateFromH264ParameterSets", "CMBlockBufferCreateWithMemoryBlock"
+            "CMBlockBufferReplaceDataBytes", "CMSampleBufferCreateReady"
+            "TISCopyCurrentKeyboard*", "TISCreateInputSourceList", "TISGetInputSourceProperty", "CFDataGetBytePtr", "LMGetKbdType", "UCKeyTranslate"
+            "simdeck_frame_encoded", "simdeck_frame_decoded"
         ]
-        macos: Link { frameworks: ["Foundation", "IOSurface", "CoreVideo", "CoreMedia", "VideoToolbox"] }
+        macos: Link { frameworks: ["Foundation", "IOSurface", "CoreVideo", "CoreMedia", "VideoToolbox", "Carbon"] }
     }
 }

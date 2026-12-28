@@ -1,10 +1,11 @@
 // The page's side of server/ios.blood.
 import { usageOf } from './keys.js'
 
-const [TOUCH, KEY, HOME] = [1, 2, 3]
+const [TOUCH, KEY, HOME, CHAR] = [1, 2, 3, 4]
 const PHASE = { down: 0, move: 1, up: 2 }
 const [DESCRIPTION, KEYFRAME] = [1, 2]
 const COMMAND = 0xe3
+const MODIFIERS = [0xe0, 0xe1, 0xe2, 0xe4, 0xe5, 0xe6]
 // A touch that begins under it is the swipe that goes home.
 const HOME_EDGE = 0.97
 const BOTTOM = 3
@@ -48,7 +49,19 @@ export function iosDevice({ socket, video, signal }) {
     },
     scroll: wheel.scroll,
     press() { send(new Uint8Array([HOME])) },
-    key(down, { code, metaKey }) {
+    key(down, { key, code, metaKey, ctrlKey, shiftKey, altKey }) {
+      // The server knows which key makes a character in the simulator, whose layout may not be the Mac's.
+      if ([...key].length === 1 && key !== ' ') {
+        if (!down) return true
+        const view = new DataView(new ArrayBuffer(6))
+        view.setUint8(0, CHAR)
+        view.setUint8(1, metaKey || ctrlKey ? ctrlKey | (shiftKey << 1) | (altKey << 2) | (metaKey << 3) : 0)
+        view.setUint32(2, (metaKey || ctrlKey ? key.toLowerCase() : key).codePointAt(0))
+        // Its stroke brings its own Shift and Option.
+        for (const usage of MODIFIERS) if (held.has(usage)) turnKey(false, usage)
+        send(view.buffer)
+        return true
+      }
       const usage = usageOf(code)
       if (usage === undefined) return false
       // macOS sends no keyup for a key held with Cmd.

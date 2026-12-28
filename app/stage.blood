@@ -1,0 +1,86 @@
+/// What passes between the window, on the main thread, and the task that holds the open screen.
+namespace simdeck.app
+
+pub enum Ask {
+    /// `turn` numbers the opening: what an earlier one still says is dropped.
+    Open { turn: u64, screen: simdeck.view.Screen, keyboard: simdeck.sim.Keyboard }
+    Leave
+    /// `size` is the picture's, in pixels.
+    Input { input: simdeck.view.Input, size: (u32, u32) }
+    Press { button: simdeck.view.Button }
+}
+
+@derive(Copy, Eq)
+pub enum Source { Surface, Pixels }
+
+pub enum News {
+    /// `object` is retained for whoever takes the news.
+    Picture { turn: u64, source: Source, object: u64 }
+    Lost { turn: u64, why: str }
+}
+
+pub shareable service Stage {
+    fn ask(move ask: Ask)
+    /// Waits for the next ask; None once closed.
+    fn next() -> Option<Ask>
+    /// The next ask if one comes within `ns`.
+    fn next_within(ns: u64) -> Option<Ask>
+    fn closed() -> bool
+    /// Replaces the news not yet taken, and hands it back.
+    fn tell(move news: News) -> Option<News>
+    fn news() -> Option<News>
+    fn close()
+}
+
+pub layer Stage.Memory: Stage {
+    let asks: std.sync.Channel<Ask> = std.sync.Channel.new<Ask>(0)
+    defer drop_asks(move asks)
+    let latest: std.sync.Channel<News> = std.sync.Channel.new<News>(0)
+    defer drop_latest(move latest)
+
+    fn ask(move ask: Ask) { let _ = asks.try_send(move ask) }
+    fn next() -> Option<Ask> { (try asks.recv()).ok() }
+    fn next_within(ns: u64) -> Option<Ask> { asks.recv_timeout(ns).ok() }
+    fn closed() -> bool { asks.is_closed() }
+    fn tell(move news: News) -> Option<News> {
+        let old = latest.try_recv().ok()
+        let _ = latest.try_send(move news)
+        move old
+    }
+    fn news() -> Option<News> { latest.try_recv().ok() }
+    fn close() { std.sync.Channel.close(asks) }
+}
+
+priv fn drop_asks(move asks: std.sync.Channel<Ask>) { std.sync.Channel.release(move asks) }
+
+priv fn drop_latest(move latest: std.sync.Channel<News>) { std.sync.Channel.release(move latest) }
+
+/// Tells `news`, and drops what the window did not take in time.
+pub fn tell(move news: News) needs { Stage, simdeck.sim.Apple } {
+    if Stage.tell(move news) is .Some(old) { drop_news(old) }
+}
+
+pub fn drop_news(news: News) needs { simdeck.sim.Apple } {
+    if news is .Picture { object, .. } { simdeck.sim.Apple.release(object) }
+}
+
+/// Holds the screens asked for, one at a time, until the stage closes.
+pub fn hold_screens(tools_dir: str) needs { Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let next = Stage.next()
+    while move next is .Some(ask) {
+        next = match move ask {
+            .Open { turn, screen, keyboard } => {
+                match screen.platform {
+                    .Ios => simdeck.app.ios.hold(turn, screen.id, keyboard)
+                    .Android => simdeck.app.android.hold(turn, screen.id, tools_dir)
+                }
+            }
+            // Meant for a screen already left.
+            _ => Stage.next()
+        }
+    }
+}
+
+pub fn is_paste(key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if key is .Char { ch } { mods.cmd && ch == 0x76 } else { false }
+}

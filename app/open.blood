@@ -1,0 +1,102 @@
+/// The screen the window shows: what it asked the stage for, and the last picture it was given.
+namespace simdeck.app
+
+const RETRY_NS: u64 = 1_500_000_000
+
+pub struct Open {
+    turn: u64 = 0
+    screen: Option<simdeck.view.Screen> = .None
+    // When to open it again after a loss.
+    retry_at: Option<u64> = .None
+    // The simulator's surface, kept to see it change; 0 without one.
+    surface: u64 = 0
+    seed: u32 = 0
+    size: (u32, u32)
+    // Given by the stage and not in the window yet.
+    fresh: Option<(Source, u64)> = .None
+}
+
+pub fn Open.is_open(o: Open) -> bool { o.screen.is_some() }
+
+/// Asks for the screen the interface shows, passes the user's gestures on, and takes the news. Answers whether to draw again.
+pub fn Open.follow(mut o: Open, mut s: simdeck.view.State, now: u64) -> bool needs { Stage, simdeck.sim.Apple } {
+    let changed = false
+    let wanted = s.live_screen()
+    if !same(wanted, o.screen) {
+        o.forget()
+        o.screen = wanted.clone()
+        if wanted.is_none() { Stage.ask(.Leave) }
+        o.retry_at = if wanted.is_some() { .Some(now) } else { .None }
+    }
+    if o.retry_at is .Some(at) && now >= at {
+        if o.screen is .Some(screen) {
+            o.retry_at = .None
+            o.turn += 1
+            Stage.ask(.Open { turn: o.turn, screen: screen.clone(), keyboard: simdeck.sim.keyboard() })
+            if s.screen_note.is_empty() { s.screen_note = "Connecting to the screen…" }
+            changed = true
+        }
+    }
+    for input in s.take_inputs() { if o.size.0 != 0 { Stage.ask(.Input { input: input.clone(), size: o.size }) } }
+    while s.take_press() is .Some(button) { Stage.ask(.Press { button }) }
+    if Stage.news() is .Some(news) {
+        match news {
+            .Picture { turn, source, object } if turn == o.turn && o.screen.is_some() => {
+                let size = simdeck.sim.size_of(object, source is .Surface)
+                o.fresh = .Some((source, object))
+                if s.picture.is_none() || size != o.size {
+                    o.size = size
+                    s.picture = .Some((size.0.to_f32(), size.1.to_f32()))
+                    s.screen_note = ""
+                    changed = true
+                }
+            }
+            .Lost { turn, why } if turn == o.turn && o.screen.is_some() => {
+                o.forget()
+                s.picture = .None
+                s.screen_note = why.clone()
+                o.retry_at = .Some(now + RETRY_NS)
+                changed = true
+            }
+            _ => drop_news(news)
+        }
+    }
+    changed
+}
+
+priv fn same(a: Option<simdeck.view.Screen>, b: Option<simdeck.view.Screen>) -> bool {
+    match (a, b) {
+        (.None, .None) => true
+        (.Some(x), .Some(y)) => x.platform == y.platform && x.id == y.id
+        _ => false
+    }
+}
+
+/// Puts the latest picture in the window, and answers whether it changed.
+pub fn Open.bind(mut o: Open, mut sh: ui.Window) -> bool needs { simdeck.sim.Apple, ui.WindowHost, ui.MacUnsafeHost } {
+    let .Some(slot) = ui.ExternalSlot.new(simdeck.view.SCREEN_SLOT) else { return false }
+    if o.fresh is .Some((source, object)) {
+        o.fresh = .None
+        // The window holds the picture itself once bound.
+        if source is .Pixels {
+            defer simdeck.sim.Apple.release(object)
+            return sh.bind_external(slot, .PixelBuffer, object, true)
+        }
+        if o.surface != 0 { simdeck.sim.Apple.release(o.surface) }
+        o.surface = object
+        o.seed = 0
+    }
+    if o.surface == 0 { return false }
+    let seed = simdeck.sim.Apple.surface_seed(o.surface)
+    if seed == o.seed { return false }
+    o.seed = seed
+    sh.bind_external(slot, .Surface, o.surface, true)
+}
+
+pub fn Open.forget(mut o: Open) needs { simdeck.sim.Apple } {
+    if o.surface != 0 { simdeck.sim.Apple.release(o.surface) }
+    if o.fresh is .Some((_, object)) { simdeck.sim.Apple.release(object) }
+    o.surface = 0
+    o.fresh = .None
+    o.size = (0, 0)
+}

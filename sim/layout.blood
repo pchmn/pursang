@@ -1,0 +1,98 @@
+/// The Mac's keyboard: a simulator takes keys only, and reads them with the layout of the language it is told.
+namespace simdeck.sim
+
+@derive(Copy, Eq, Show)
+pub struct Stroke { pub usage: u32, pub shift: bool, pub option: bool, key: u16 }
+
+const SHIFT: u32 = 2
+const OPTION: u32 = 8
+
+// The USB code of each of the Mac's key codes from 0 to 50; 0 where it types nothing.
+const USAGES: [u8; 51] = [
+    0x04, 0x16, 0x07, 0x09, 0x0b, 0x0a, 0x1d, 0x1b, 0x06, 0x19, 0x64, 0x05, 0x14, 0x1a, 0x08, 0x15, 0x1c, 0x17
+    0x1e, 0x1f, 0x20, 0x21, 0x23, 0x22, 0x2e, 0x26, 0x24, 0x2d, 0x25, 0x27, 0x30, 0x12, 0x18, 0x2f, 0x0c, 0x13
+    0x00, 0x0f, 0x0d, 0x34, 0x0e, 0x33, 0x31, 0x36, 0x38, 0x11, 0x10, 0x37, 0x00, 0x2c, 0x35
+]
+
+pub struct Keyboard {
+    // Such as "fr"; empty when the Mac does not say.
+    pub language: str
+    // By character, on the Mac's layout and on the American one.
+    strokes: Map<u32, Vec<Stroke>>
+    american: Map<u32, Vec<Stroke>>
+}
+
+/// The Mac's keyboard as it is now. Only the main thread may ask.
+pub fn keyboard() -> Keyboard needs { Apple } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let source = Apple.keyboard_source()
+    let layout = Apple.keyboard_layout()
+    let wanted = ask_2(Apple.class(c"NSDictionary"), c"dictionaryWithObject:forKey:", string(c"com.apple.keylayout.US"), string(c"TISPropertyInputSourceID"))
+    let american = Apple.find_sources(wanted, true)
+    defer { for object in [source, layout, american] { if object != 0 { Apple.release(object) } } }
+    let languages = if source == 0 { 0 } else { Apple.layout_property(source, string(c"TISPropertyInputSourceLanguages")) }
+    Keyboard { language: text_of(ask(languages, c"firstObject")), strokes: strokes_of(layout), american: strokes_of(ask(american, c"firstObject")) }
+}
+
+/// The strokes, one or a dead key and another, that type `char` on a simulator that reads keys as an `american` keyboard's, or as the Mac's.
+pub fn Keyboard.strokes_for(k: Keyboard, char: u32, american: bool) -> Vec<Stroke> {
+    let strokes = if american { k.american.lookup(char) } else { k.strokes.lookup(char) }
+    if strokes is .Some(found) { found.clone() } else { [] }
+}
+
+/// Makes the simulator read keys as the Mac does, as Simulator.app would.
+pub fn Simulator.use_language(s: Simulator, language: str) needs { Apple } {
+    if language.is_empty() { return }
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    provide { std.mem.Arena } {
+        let text = std.ffi.CStr.from_str(language) catch { std.Malformed { .. } => return }
+        let _ = ask_2(s.device, c"setKeyboardLanguage:error:", string(text), 0)
+    }
+}
+
+priv fn strokes_of(source: u64) -> Map<u32, Vec<Stroke>> needs { Apple } {
+    let found: Map<u32, Vec<Stroke>> = Map.new()
+    if source == 0 { return found }
+    let data = Apple.layout_property(source, string(c"TISPropertyUnicodeKeyLayoutData"))
+    if data == 0 { return found }
+    let layout = Apple.bytes_of(data)
+    let dead_keys: Vec<(Stroke, u32)> = []
+    for stroke in all_strokes() {
+        let dead: u32 = 0
+        let char = typed(layout, stroke, mut dead)
+        if dead != 0 { dead_keys.push((stroke, dead)) } else { keep(mut found, char, [stroke]) }
+    }
+    for (first, state) in dead_keys {
+        for stroke in all_strokes() {
+            let dead = state
+            keep(mut found, typed(layout, stroke, mut dead), [first, stroke])
+        }
+    }
+    found
+}
+
+// The plainest strokes come first: a character keeps the first found.
+priv fn keep(mut found: Map<u32, Vec<Stroke>>, char: u32, move strokes: Vec<Stroke>) {
+    if char >= 0x20 && found.lookup(char).is_none() { found.insert(char, move strokes) }
+}
+
+priv fn all_strokes() -> Vec<Stroke> {
+    let all: Vec<Stroke> = []
+    for (shift, option) in [(false, false), (true, false), (false, true), (true, true)] {
+        for key in 0..USAGES.len() {
+            if USAGES[key] != 0 { all.push(Stroke { usage: USAGES[key].to_u32(), shift, option, key: key.to_u16() }) }
+        }
+    }
+    all
+}
+
+// The one character `stroke` types after a dead key's state, or 0; it leaves the state for the next stroke.
+priv fn typed(layout: u64, stroke: Stroke, mut dead: u32) -> u32 needs { Apple } {
+    let mods = (if stroke.shift { SHIFT } else { 0 }) | (if stroke.option { OPTION } else { 0 })
+    let out: Vec<u16> = Vec.filled(4, 0)
+    let length: u64 = 0
+    let status = Apple.translate_key(layout, stroke.key, 0, mods, Apple.keyboard_type().to_u32(), 0, mut dead, 4, mut length, mut out)
+    if status == 0 && length == 1 { out[0].to_u32() } else { 0 }
+}

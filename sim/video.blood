@@ -10,8 +10,7 @@ const FRAMES_PER_SECOND: i32 = 60
 const TIME_VALID: u32 = 1
 
 pub linear struct Video {
-    screen: u64
-    surface: u64
+    screen: Screen
     seed: u32
     encoder: u64
     // Where the encoder's thread leaves the sample it made.
@@ -21,44 +20,23 @@ pub linear struct Video {
 }
 
 pub fn Simulator.video(s: Simulator) -> Video needs { Apple } fails { SimError } {
-    let pool = Apple.push_pool()
-    defer Apple.pop_pool(pool)
-    let io = ask(s.device, c"io")
-    let _ = ask(io, c"updateIOPorts")
-    let ports = ask(io, c"deviceIOPorts")
-    for i in 0..ask(ports, c"count") {
-        let port = ask_1(ports, c"objectAtIndex:", i)
-        if text_of(ask(port, c"portIdentifier")) != "com.apple.framebuffer.display" { continue }
-        let screen = ask(port, c"descriptor")
-        // The other displays, such as CarPlay's, have none.
-        let surface = ask(screen, c"framebufferSurface")
-        if surface == 0 { continue }
-        return Video { screen: Apple.retain(screen), surface: Apple.retain(surface), seed: 0, encoder: 0, slot: Apple.calloc(1, 8), size: (0, 0), frames: 0 }
-    }
-    fail SimError { why: "this simulator shows no screen" }
+    Video { screen: s.screen()?, seed: 0, encoder: 0, slot: Apple.calloc(1, 8), size: (0, 0), frames: 0 }
 }
 
 /// Whether the screen changed since the last frame taken.
-pub fn Video.changed(v: Video) -> bool needs { Apple } { v.frames == 0 || Apple.surface_seed(v.surface) != v.seed }
+pub fn Video.changed(v: Video) -> bool needs { Apple } { v.frames == 0 || Apple.surface_seed(v.screen.surface) != v.seed }
 
-/// Follows the screen when the simulator replaced its framebuffer.
 pub fn Video.refresh(mut v: Video) needs { Apple } {
-    let pool = Apple.push_pool()
-    defer Apple.pop_pool(pool)
-    let surface = ask(v.screen, c"framebufferSurface")
-    if surface == 0 || surface == v.surface { return }
-    Apple.release(v.surface)
-    v.surface = Apple.retain(surface)
-    v.seed = 0
+    if v.screen.refresh() { v.seed = 0 }
 }
 
 /// Encodes the screen as it is now. Answers what a decoder needs, in order, or nothing for a frame skipped.
 pub fn Video.frame(mut v: Video) -> Vec<(Part, Vec<u8>)> needs { Apple } fails { SimError } {
     let pool = Apple.push_pool()
     defer Apple.pop_pool(pool)
-    v.seed = Apple.surface_seed(v.surface)
+    v.seed = Apple.surface_seed(v.screen.surface)
     let picture: u64 = 0
-    if Apple.wrap_surface(0, v.surface, 0, mut picture) != 0 || picture == 0 { fail SimError { why: "the screen could not be read" } }
+    if Apple.wrap_surface(0, v.screen.surface, 0, mut picture) != 0 || picture == 0 { fail SimError { why: "the screen could not be read" } }
     defer Apple.release(picture)
     let size = (Apple.width_of(picture), Apple.height_of(picture))
     if v.encoder == 0 || size != v.size { v.open_encoder(size)? }
@@ -110,9 +88,8 @@ priv fn Video.close_encoder(mut v: Video) needs { Apple } {
 
 pub fn Video.close(move v: Video) needs { Apple } {
     v.close_encoder()
-    let Video { screen, surface, slot, .. } = move v
-    Apple.release(surface)
-    Apple.release(screen)
+    let Video { screen, slot, .. } = move v
+    Screen.close(move screen)
     Apple.free(slot)
 }
 

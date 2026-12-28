@@ -1,0 +1,108 @@
+/// An open emulator: scrcpy's video decoded for the window, and the user's touches and keys sent to scrcpy.
+namespace simdeck.app.android
+
+const OPEN_LIMIT_S: u64 = 60
+const CHUNK: u64 = 1 << 18
+
+/// Holds the emulator until something else is asked, which it answers.
+pub fn hold(turn: u64, id: str, tools_dir: str) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, simdeck.sim.Apple, std.sys.Net, std.tasks.Tasks } {
+    let why = try { return play(turn, id, tools_dir)? } catch {
+        simdeck.ToolError { message, .. } => message
+        std.sys.IoError { .. } => "The emulator's screen was lost."
+    }
+    simdeck.app.tell(.Lost { turn, why })
+    simdeck.app.Stage.next()
+}
+
+priv fn play(turn: u64, id: str, tools_dir: str) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, simdeck.sim.Apple, std.sys.Net, std.tasks.Tasks } fails { simdeck.ToolError, std.sys.IoError } {
+    let started = simdeck.Tools.run(["$tools_dir/android-screen.sh", id.clone()], OPEN_LIMIT_S)?
+    let lines = started.lines()
+    defer { let _ = simdeck.Tools.run(["kill", lines[0].clone()], simdeck.READ_LIMIT_S) ?? "" }
+    if lines.len() < 2 { fail simdeck.ToolError { tool: "scrcpy", message: "scrcpy did not share the screen" } }
+    let addr = std.sys.SocketAddr.localhost((std.num.parse_u64(lines[1]) ?? 0).to_u16())
+    // scrcpy takes the first connection for the video, the second for the input.
+    let video = std.sys.Net.connect(addr, .None)?
+    defer std.sys.Net.close_quiet(move video)
+    let control = std.sys.Net.connect(addr, .None)?
+    defer std.sys.Net.close_quiet(move control)
+    scope {
+        let film = fork { show(turn, video) }
+        let asked = try play_asks(control)
+        std.tasks.Task.cancel(move film)
+        asked?
+    }
+}
+
+priv fn play_asks(control: std.os.Fd) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, std.sys.Net } fails { std.sys.IoError } {
+    loop {
+        let .Some(ask) = simdeck.app.Stage.next() else { return .None }
+        let message: Vec<u8> = match move ask {
+            .Input { input, size } => match input {
+                .Touch { phase, x, y } => simdeck.app.scrcpy.touch(phase, x, y, size)
+                .Scroll { x, y, dx, dy } => simdeck.app.scrcpy.scroll(x, y, dx, dy, size)
+                .Text { text } => simdeck.app.scrcpy.text(text)
+                .Key { key, mods } => {
+                    if simdeck.app.is_paste(key, mods) { simdeck.app.scrcpy.paste(clipboard()) } else { simdeck.app.scrcpy.key(key, mods) }
+                }
+            }
+            .Press { button } => simdeck.app.scrcpy.button(button)
+            other => return .Some(move other)
+        }
+        if !message.is_empty() { std.sys.Net.send(control, message)? }
+    }
+}
+
+priv fn clipboard() -> str needs { simdeck.Tools } {
+    simdeck.Tools.run(["/bin/sh", "-c", "LC_ALL=en_US.UTF-8 pbpaste"], simdeck.READ_LIMIT_S) ?? ""
+}
+
+priv fn show(turn: u64, video: std.os.Fd) needs { simdeck.app.Stage, simdeck.sim.Apple, std.sys.Net } {
+    let why = try {
+        decode(turn, video)?
+        "The emulator's screen was lost."
+    } catch {
+        simdeck.sim.SimError { why } => why
+        std.sys.IoError { .. } => "The emulator's screen was lost."
+    }
+    simdeck.app.tell(.Lost { turn, why })
+}
+
+/// Shows the video until it ends.
+priv fn decode(turn: u64, video: std.os.Fd) needs { simdeck.app.Stage, simdeck.sim.Apple, std.sys.Net } fails { std.sys.IoError, simdeck.sim.SimError } {
+    let rx = std.bytes.Bytes.new()
+    if !fill(video, mut rx, simdeck.app.scrcpy.PREFIX)? { return }
+    rx.consume(simdeck.app.scrcpy.PREFIX)
+    // Until the first packet, which holds the parameter sets.
+    let decoder: Option<simdeck.sim.Decoder> = .None
+    defer { if move decoder is .Some(d) { simdeck.sim.Decoder.close(move d) } }
+    loop {
+        if !fill(video, mut rx, simdeck.app.scrcpy.HEADER)? { return }
+        let (kind, size) = simdeck.app.scrcpy.read_header(rx)
+        rx.consume(simdeck.app.scrcpy.HEADER)
+        if !fill(video, mut rx, size)? { return }
+        let payload = rx.view_of()[0..size].to_vec()
+        rx.consume(size)
+        match kind {
+            .Size => {}
+            .Config => {
+                let fresh = simdeck.sim.open_decoder(payload)?
+                let old = std.mem.replace(mut decoder, .Some(move fresh))
+                if move old is .Some(d) { simdeck.sim.Decoder.close(move d) }
+            }
+            .Key | .Frame => {
+                if decoder is .Some(d) {
+                    let picture = d.picture(payload)
+                    if picture != 0 { simdeck.app.tell(.Picture { turn, source: .Pixels, object: picture }) }
+                }
+            }
+        }
+    }
+}
+
+// Reads until `rx` holds `want` bytes; false when the video ended first.
+priv fn fill(video: std.os.Fd, mut rx: std.bytes.Bytes, want: u64) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    while rx.len() < want {
+        if std.sys.Net.recv_upto(video, mut rx, CHUNK)? == 0 { return false }
+    }
+    true
+}

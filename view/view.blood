@@ -8,6 +8,19 @@ pub enum Msg {
     OpenScreen { platform: simdeck.Platform, id: str }
     CloseScreen
     Press { button: Button }
+    Input { input: Input }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Down, Move, Up }
+
+/// What the user does on a device's picture. `x` and `y` go from 0 to 1 over it, as `dx` and `dy` do.
+@derive(Eq, Show)
+pub enum Input {
+    Touch { phase: Phase, x: f32, y: f32 }
+    Scroll { x: f32, y: f32, dx: f32, dy: f32 }
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Text { text: str }
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -45,6 +58,10 @@ pub struct State {
     // What the host says while it has no picture; empty once it has one.
     pub screen_note: str = ""
     pub presses: Vec<Button> = []
+    // Size of the picture the host keeps in the slot `SCREEN_SLOT`, for a host that draws it in this window.
+    pub picture: Option<(f32, f32)> = .None
+    pub inputs: Vec<Input> = []
+    touching: bool = false
     // Height the host's own window buttons cover at the top.
     pub top: f32 = 0.0
     // Jobs asked for and not yet taken by the host.
@@ -66,6 +83,10 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .OpenScreen { platform, id } => s.open_screen(platform, id)
         .CloseScreen => s.set_screen(s.shown, .None)
         .Press { button } => s.presses.push(button)
+        .Input { input } => {
+            if input is .Touch { phase, .. } { s.touching = !(phase is .Up) }
+            s.inputs.push(move input)
+        }
     }
 }
 
@@ -79,6 +100,9 @@ priv fn State.open_screen(mut s: State, platform: simdeck.Platform, id: str) {
 priv fn State.forget_picture(mut s: State) {
     s.screen_note = ""
     s.presses = []
+    s.picture = .None
+    s.inputs = []
+    s.touching = false
 }
 
 priv fn State.set_screen(mut s: State, platform: simdeck.Platform, move screen: Option<Screen>) {
@@ -122,6 +146,11 @@ pub fn State.live_screen(s: State) -> Option<Screen> {
 pub fn State.take_press(mut s: State) -> Option<Button> {
     if s.presses.is_empty() { return .None }
     (try s.presses.remove(0)).ok()
+}
+
+/// What the user did on the picture since the last call.
+pub fn State.take_inputs(mut s: State) -> Vec<Input> {
+    std.mem.take(mut s.inputs)
 }
 
 /// The oldest job the user asked for, now the host's to carry out.
@@ -191,7 +220,9 @@ priv fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State, p: Palette
         .Some(_) => "Starting the device…"
         .None => s.screen_note.clone()
     }
-    if note.is_empty() {
+    if s.picture is .Some(size) && note.is_empty() {
+        picture(mut v, size, s)
+    } else if note.is_empty() {
         let around = v.style(ui.Style { pad: ui.Insets.all(12.0) })
         v.col("around", ui.Box { h: .Fill, style: around }) { mut v => v.surface("screen", SCREEN_SLOT, .Fill, .Fill) }
     } else {
@@ -207,6 +238,36 @@ priv fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State, p: Palette
             device_button(mut v, "Home", .Home, s)
             if d.platform is .Android { device_button(mut v, "Recents", .Recents, s) }
         }
+    }
+}
+
+// What the tabs, the bar, the buttons and the margins take of the window's height.
+const AROUND_PICTURE: f32 = 176.0
+
+priv fn picture(mut v: ui.View<Msg>, size: (f32, f32), s: State) {
+    let scale = ((v.width() - 24.0) / size.0).min((v.height() - s.top - AROUND_PICTURE) / size.1).max(0.05)
+    let shown = ui.Size { w: size.0 * scale, h: size.1 * scale }
+    let round = v.style(ui.Style { radius: 12.0, clip_children: true })
+    v.col("around", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("screen", ui.Box { w: .Fixed(shown.w), h: .Fixed(shown.h), style: round }) { mut v =>
+            if ui.ExternalSlot.new(SCREEN_SLOT) is .Some(slot) { v.image("picture", shown, ui.ImageId.external(slot)) }
+        }
+        v.on_input { move e => reply_to(e, s) }
+    }
+}
+
+priv fn reply_to(e: ui.InputEvent, s: State) -> ui.Reply<Msg> {
+    let x = (e.x / e.rect.w).max(0.0).min(1.0)
+    let y = (e.y / e.rect.h).max(0.0).min(1.0)
+    match e.kind {
+        .Down { button: .Left, .. } => .Send(.Input { input: .Touch { phase: .Down, x, y } })
+        .Move => if s.touching { .Send(.Input { input: .Touch { phase: .Move, x, y } }) } else { .Pass }
+        .Up { .. } => .Send(.Input { input: .Touch { phase: .Up, x, y } })
+        .Cancel => if s.touching { .Send(.Input { input: .Touch { phase: .Up, x, y } }) } else { .Pass }
+        .Wheel { dx, dy, .. } => .Send(.Input { input: .Scroll { x, y, dx: dx / e.rect.w, dy: dy / e.rect.h } })
+        .Key { key, .. } => .Send(.Input { input: .Key { key, mods: e.mods } })
+        .Text { text } => .Send(.Input { input: .Text { text: text.clone() } })
+        _ => .Pass
     }
 }
 

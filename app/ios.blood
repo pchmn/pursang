@@ -1,0 +1,106 @@
+/// An open simulator: the window shows its framebuffer as it is, and this plays the user's touches and keys on it.
+namespace simdeck.app.ios
+
+const TURN_NS: u64 = 8_000_000
+const TURNS_PER_CHECK: u64 = 125
+const OPEN_TRIES: u64 = 50
+const SHIFT: u32 = 0xe1
+const OPTION: u32 = 0xe2
+const CONTROL: u32 = 0xe0
+const COMMAND: u32 = 0xe3
+// A touch that begins under it is the swipe that goes home.
+const HOME_EDGE: f32 = 0.97
+const BOTTOM: u32 = 3
+
+/// Holds the simulator until something else is asked, which it answers.
+pub fn hold(turn: u64, id: str, keyboard: simdeck.sim.Keyboard) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Clock, std.sys.Stdio } {
+    try { play(turn, id, keyboard)? } catch {
+        simdeck.sim.SimError { why } => {
+            simdeck.app.tell(.Lost { turn, why })
+            simdeck.app.Stage.next()
+        }
+        simdeck.ToolError { message, .. } => {
+            simdeck.app.tell(.Lost { turn, why: message })
+            simdeck.app.Stage.next()
+        }
+    }
+}
+
+priv fn play(turn: u64, id: str, keyboard: simdeck.sim.Keyboard) -> Option<simdeck.app.Ask> needs { simdeck.app.Stage, simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Clock, std.sys.Stdio } fails { simdeck.sim.SimError, simdeck.ToolError } {
+    let developer_dir = simdeck.Tools.run(["xcode-select", "-p"], simdeck.READ_LIMIT_S)?.trim()
+    let simulator = simdeck.sim.open(id, developer_dir)?
+    defer simulator.close()
+    let input = simulator.input()?
+    defer input.close()
+    let screen = first_screen(simulator)?
+    simulator.use_language(keyboard.language)
+    defer simdeck.sim.Screen.close(move screen)
+    show(turn, screen.surface)
+    let wheel = simdeck.app.wheel.Wheel { anchor: (0.5, 0.5), left: (0.0, 0.0) }
+    let edge: u32 = 0
+    let turns: u64 = 0
+    loop {
+        let ask = simdeck.app.Stage.next_within(TURN_NS)
+        match move ask {
+            .Some(.Input { input: .Touch { phase, x, y }, .. }) => {
+                if phase is .Down {
+                    play_wheel(wheel.lift(), mut input)
+                    edge = if y > HOME_EDGE { BOTTOM } else { 0 }
+                }
+                input.touch(phase_of(phase), x.to_f64(), y.to_f64(), edge)
+            }
+            .Some(.Input { input: .Scroll { x, y, dx, dy }, .. }) => wheel.scroll(x, y, dx, dy, std.sys.Clock.now())
+            .Some(.Input { input: .Key { key, mods }, .. }) => press_key(id, key, mods, keyboard, mut input)
+            .Some(.Input { input: .Text { text }, .. }) => input.type_text(id, text, keyboard)
+            .Some(.Press { .. }) => simdeck.sim.go_home(id)
+            .Some(other) => return .Some(move other)
+            .None => if simdeck.app.Stage.closed() { return .None }
+        }
+        play_wheel(wheel.step(std.sys.Clock.now()), mut input)
+        turns += 1
+        if turns % TURNS_PER_CHECK == 0 {
+            if !simulator.booted() { fail simdeck.sim.SimError { why: "The simulator stopped." } }
+            if screen.refresh() { show(turn, screen.surface) }
+        }
+    }
+}
+
+priv fn show(turn: u64, surface: u64) needs { simdeck.app.Stage, simdeck.sim.Apple } {
+    simdeck.app.tell(.Picture { turn, source: .Surface, object: simdeck.sim.Apple.retain(surface) })
+}
+
+// A simulator that just booted has no picture yet.
+priv fn first_screen(simulator: simdeck.sim.Simulator) -> simdeck.sim.Screen needs { simdeck.sim.Apple, std.sys.Clock } fails { simdeck.sim.SimError } {
+    for _ in 0..OPEN_TRIES {
+        if simulator.booted() {
+            if (try simulator.screen()) is .Ok(screen) { return screen }
+        }
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+    simulator.screen()?
+}
+
+priv fn phase_of(phase: simdeck.view.Phase) -> simdeck.sim.Phase {
+    match phase { .Down => .Down, .Move => .Move, .Up => .Up }
+}
+
+priv fn play_wheel(moves: Vec<simdeck.app.wheel.Move>, mut input: simdeck.sim.Input) needs { simdeck.sim.Apple, simdeck.sim.Kit } {
+    for m in moves { input.touch(phase_of(m.phase), m.x.to_f64(), m.y.to_f64(), 0) }
+}
+
+priv fn press_key(id: str, key: ui.KeyIn, mods: ui.Mods, keyboard: simdeck.sim.Keyboard, mut input: simdeck.sim.Input) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Stdio } {
+    if simdeck.app.is_paste(key, mods) { return input.paste_clipboard(id) }
+    let held: Vec<u32> = []
+    if mods.cmd { held.push(COMMAND) }
+    if mods.ctrl { held.push(CONTROL) }
+    if mods.opt { held.push(OPTION) }
+    if mods.shift { held.push(SHIFT) }
+    let usage: u32 = match key {
+        .Enter => 0x28, .Escape => 0x29, .Backspace => 0x2a, .Tab => 0x2b, .Space => 0x2c, .Insert => 0x49, .Home => 0x4a
+        .PageUp => 0x4b, .Delete => 0x4c, .End => 0x4d, .PageDown => 0x4e, .Right => 0x4f, .Left => 0x50, .Down => 0x51, .Up => 0x52
+        .F { n } => 0x39 + n.to_u32()
+        .Char { ch } => return input.shortcut(id, ch, held, keyboard)
+        _ => return
+    }
+    input.strike(usage, held)
+}

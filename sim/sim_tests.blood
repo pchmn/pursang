@@ -1,0 +1,23 @@
+namespace simdeck.sim.tests
+
+test "a stream is cut at its start codes, of three or four bytes" {
+    let units = simdeck.sim.units_of([0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 0, 0, 2])
+    assert units.len() == 3
+    assert units[0] == [0x67, 1, 2]
+    assert units[1] == [0x68, 3]
+    assert units[2] == [0x65, 0, 0, 2]
+    assert simdeck.sim.units_of([1, 2, 3]).is_empty()
+}
+
+test "a character is typed with the strokes of the keyboard the simulator reads" {
+    provide { simdeck.sim.Apple } {
+        let keyboard = simdeck.sim.keyboard()
+        for char in [0x61u32, 0x41, 0x31] { assert keyboard.strokes_for(char, false).len() == 1 }
+        let capital = keyboard.strokes_for(0x41, true)
+        assert capital.len() == 1 && capital[0].usage == 0x04 && capital[0].shift && !capital[0].option
+        // An American keyboard types é as Option+E, then E.
+        let accented = keyboard.strokes_for(0xe9, true)
+        assert accented.len() == 2 && accented[0].usage == 0x08 && accented[0].option && accented[1].usage == 0x08
+        assert keyboard.strokes_for(0x1f680, true).is_empty()
+    }
+}

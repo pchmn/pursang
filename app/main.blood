@@ -1,40 +1,48 @@
 namespace simdeck.app
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory, ui.WindowHost } { run() }
+    provide { std.Unsafe } {
+        provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory, Stage.Memory, simdeck.sim.Apple, simdeck.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } { run() }
+    }
 }
 
 const READ_EVERY_NS: u64 = 3_000_000_000
 
-priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, simdeck.Tools, simdeck.Deck, ui.WindowHost } {
+priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, simdeck.Tools, simdeck.Deck, Stage, simdeck.sim.Apple, simdeck.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } {
     let avd_dir = simdeck.android.avd_dir()
+    let tools_dir = std.sys.Env.var("SIMDECK_TOOLS") ?? ""
     scope {
         let a = fork { simdeck.work(avd_dir) }
         let b = fork { simdeck.work(avd_dir) }
         let c = fork { simdeck.keep_reading(avd_dir) }
         let d = fork { simdeck.keep_reading(avd_dir) }
+        let e = fork { hold_screens(tools_dir) }
         show()
+        Stage.close()
         simdeck.Deck.close()
         std.tasks.Task.join_ok(move a)
         std.tasks.Task.join_ok(move b)
         std.tasks.Task.join_ok(move c)
         std.tasks.Task.join_ok(move d)
+        std.tasks.Task.join_ok(move e)
         0
     }
 }
 
-priv fn show() needs { simdeck.Deck, simdeck.Tools, ui.WindowHost } {
+priv fn show() needs { simdeck.Deck, simdeck.Tools, Stage, simdeck.sim.Apple, ui.WindowHost, ui.MacUnsafeHost } {
     let theme: ui.tokens.Theme = if dark_mode() { .Dark } else { .Light }
     let spec = ui.app.WindowSpec {
-        kind: .Standard { initial_size: ui.app.Size { w: 440.0, h: 560.0 }, min: .Some(ui.app.Size { w: 340.0, h: 260.0 }) }
+        kind: .Standard { initial_size: ui.app.Size { w: 440.0, h: 820.0 }, min: .Some(ui.app.Size { w: 340.0, h: 260.0 }) }
         theme
     }
-    let state = simdeck.view.State { theme, top: 28.0 }
+    let state = simdeck.view.State { theme, top: 28.0, has_screens: true, window: false }
     let r = ui.app.Runner.open<ui.app.Main, simdeck.view.Msg>()
     defer r.close()
     // How long the window waits before it looks at the deck again, which cannot wake it.
     r.set_idle_wait_ms(250)
     let read_at: u64 = 0
+    let open = Open { size: (0, 0) }
+    defer open.forget()
     while r.next(
         mut state,
         { _s, mut sh => sh.window_with(ui.app.MAIN, "simdeck", spec) },
@@ -50,9 +58,15 @@ priv fn show() needs { simdeck.Deck, simdeck.Tools, ui.WindowHost } {
         }
         let listing = simdeck.Deck.listing()
         if listing != state.listing {
-            state.listing = move listing
+            state.take_listing(move listing)
             r.invalidate_all()
         }
+        if open.follow(mut state, now) { r.invalidate_all() }
+        // A shown screen is looked at once per frame.
+        r.set_idle_wait_ms(if open.is_open() { 8 } else { 250 })
+        let drawn = false
+        let _ = r.with_window(ui.app.MAIN, { mut sh => drawn = open.bind(mut sh) })
+        if drawn { r.invalidate_all() }
     }
 }
 

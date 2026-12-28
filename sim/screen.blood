@@ -1,0 +1,44 @@
+/// A simulator's framebuffer: a surface it draws in, which the Mac can show or encode without a copy.
+namespace simdeck.sim
+
+pub linear struct Screen { port: u64, pub surface: u64 }
+
+pub fn Simulator.screen(s: Simulator) -> Screen needs { Apple } fails { SimError } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let io = ask(s.device, c"io")
+    let _ = ask(io, c"updateIOPorts")
+    let ports = ask(io, c"deviceIOPorts")
+    for i in 0..ask(ports, c"count") {
+        let port = ask_1(ports, c"objectAtIndex:", i)
+        if text_of(ask(port, c"portIdentifier")) != "com.apple.framebuffer.display" { continue }
+        let screen = ask(port, c"descriptor")
+        // The other displays, such as CarPlay's, have none.
+        let surface = ask(screen, c"framebufferSurface")
+        if surface == 0 { continue }
+        return Screen { port: Apple.retain(screen), surface: Apple.retain(surface) }
+    }
+    fail SimError { why: "this simulator shows no screen" }
+}
+
+/// Follows the screen when the simulator replaced its framebuffer, and answers whether it did.
+pub fn Screen.refresh(mut s: Screen) -> bool needs { Apple } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let surface = ask(s.port, c"framebufferSurface")
+    if surface == 0 || surface == s.surface { return false }
+    Apple.release(s.surface)
+    s.surface = Apple.retain(surface)
+    true
+}
+
+pub fn Screen.close(move s: Screen) needs { Apple } {
+    let Screen { port, surface } = move s
+    Apple.release(surface)
+    Apple.release(port)
+}
+
+/// A picture's width and height in pixels, whether it is a surface or a pixel buffer.
+pub fn size_of(picture: u64, surface: bool) -> (u32, u32) needs { Apple } {
+    if surface { (Apple.surface_width(picture).to_u32(), Apple.surface_height(picture).to_u32()) } else { (Apple.width_of(picture).to_u32(), Apple.height_of(picture).to_u32()) }
+}

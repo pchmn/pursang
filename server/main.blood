@@ -11,6 +11,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
         defer { std.sys.Net.close(move screens_listener) ?? () }
         let screens_port = std.sys.Net.local_port(screens_listener)?
         let tools_dir = std.sys.Env.var("SIMDECK_TOOLS") ?? ""
+        let keyboard = simdeck.sim.keyboard()
         let signals = std.sys.Signals.open([.Int, .Term])?
         defer signals.close() ?? ()
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
@@ -26,10 +27,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                 // One fork is one screen open at a time.
                 let failure = scope {
                     let stop = std.tasks.scope_token()
-                    let s1 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
-                    let s2 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
-                    let s3 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
-                    let s4 = fork { screens.serve(screens_listener, token, tools_dir, stop) }
+                    let s1 = fork { screens.serve(screens_listener, token, tools_dir, keyboard, stop) }
+                    let s2 = fork { screens.serve(screens_listener, token, tools_dir, keyboard, stop) }
+                    let s3 = fork { screens.serve(screens_listener, token, tools_dir, keyboard, stop) }
+                    let s4 = fork { screens.serve(screens_listener, token, tools_dir, keyboard, stop) }
                     let ended = try {
                         http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
                         ""

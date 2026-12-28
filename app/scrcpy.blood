@@ -1,0 +1,110 @@
+/// The messages of scrcpy 4.0, as web/page/android.js writes and reads them.
+namespace simdeck.app.scrcpy
+
+/// Before the packets: a filler byte, the device's name and the codec's.
+pub const PREFIX: u64 = 1 + 64 + 4
+pub const HEADER: u64 = 12
+
+const CTRL: u32 = 0x1000
+const SHIFT: u32 = 0x1
+const LETTER_A: u32 = 29
+// scrcpy types these; any other character past ASCII goes through the clipboard.
+const TYPED: str = "àáâãäèéêëìíîïòóôõöùúûüñýÿÀÁÂÃÄÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÑÝ"
+
+@derive(Copy)
+pub enum Packet { Size, Config, Key, Frame }
+
+/// What a packet's header announces, and the size of what follows it.
+pub fn read_header(header: [u8]) -> (Packet, u64) {
+    // The size of a new picture, which the frames already carry.
+    if header[0] & 0x80 != 0 { return (.Size, 0) }
+    let size = std.bytes.load_u32_be(header, 8).to_u64()
+    if header[0] & 0x40 != 0 { return (.Config, size) }
+    (if header[0] & 0x20 != 0 { .Key } else { .Frame }, size)
+}
+
+priv fn put_position(mut out: Vec<u8>, x: f32, y: f32, size: (u32, u32)) {
+    out.push_u32_be((x * (size.0 - 1).to_f32()).to_u32())
+    out.push_u32_be((y * (size.1 - 1).to_f32()).to_u32())
+    out.push_u16_be(size.0.to_u16())
+    out.push_u16_be(size.1.to_u16())
+}
+
+pub fn touch(phase: simdeck.view.Phase, x: f32, y: f32, size: (u32, u32)) -> Vec<u8> {
+    let up = phase is .Up
+    let out: Vec<u8> = [2, match phase { .Down => 0, .Up => 1, .Move => 2 }]
+    out.push_u64_be(0)
+    put_position(mut out, x, y, size)
+    out.push_u16_be(if up { 0 } else { 0xffff })
+    out.push_u32_be(1)
+    out.push_u32_be(if up { 0 } else { 1 })
+    out
+}
+
+pub fn scroll(x: f32, y: f32, dx: f32, dy: f32, size: (u32, u32)) -> Vec<u8> {
+    let out: Vec<u8> = [3]
+    put_position(mut out, x, y, size)
+    out.push_u16_be(notches(0.0 - dx))
+    out.push_u16_be(notches(0.0 - dy))
+    out.push_u32_be(0)
+    out
+}
+
+// scrcpy reads them as signed fractions of 16 wheel notches.
+priv fn notches(part: f32) -> u16 {
+    let value = (part * 10.0 / 16.0 * 32768.0).max(-32768.0).min(32767.0).to_i32()
+    (if value < 0 { value + 0x10000 } else { value }).to_u16()
+}
+
+/// A key pressed and released.
+pub fn press(code: u32, meta: u32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for action in [0u8, 1] {
+        out.push(0)
+        out.push(action)
+        out.push_u32_be(code)
+        out.push_u32_be(0)
+        out.push_u32_be(meta)
+    }
+    out
+}
+
+pub fn button(button: simdeck.view.Button) -> Vec<u8> {
+    press(match button { .Home => 3, .Back => 4, .Recents => 187 }, 0)
+}
+
+/// The key as Android names it, or nothing for one it has no use for.
+pub fn key(key: ui.KeyIn, mods: ui.Mods) -> Vec<u8> {
+    if key is .Char { ch } {
+        // Cmd on the Mac is Ctrl there.
+        if mods.cmd && ch >= 0x61 && ch <= 0x7a { return press(LETTER_A + ch - 0x61, CTRL) }
+        return []
+    }
+    let code: u32 = match key {
+        .Up => 19, .Down => 20, .Left => 21, .Right => 22, .Tab => 61, .Space => 62, .Enter => 66, .Backspace => 67
+        .PageUp => 92, .PageDown => 93, .Escape => 111, .Delete => 112, .Home => 122, .End => 123
+        _ => return []
+    }
+    press(code, if mods.shift { SHIFT } else { 0 })
+}
+
+/// Types `text`, or pastes it when scrcpy cannot type it.
+pub fn text(text: str) -> Vec<u8> {
+    let bytes = std.bytes.of_str(text)
+    if bytes.any({ b => b >= 0x80 }) && !TYPED.contains(text) { return paste(text) }
+    let out: Vec<u8> = [1]
+    out.push_u32_be(bytes.len().to_u32())
+    out.append_cloned(bytes)
+    out
+}
+
+/// Puts `text` on the device's clipboard and pastes it.
+pub fn paste(text: str) -> Vec<u8> {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = [9]
+    out.push_u64_be(0)
+    out.push(1)
+    out.push_u32_be(bytes.len().to_u32())
+    out.append_cloned(bytes)
+    out
+}
