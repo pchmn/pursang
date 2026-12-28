@@ -1,7 +1,6 @@
 /// Carries a device's screen to the page. One WebSocket is one open screen: closing it stops the capture.
 ///
-/// An iOS screen answers with serve-sim's address, which the page then reads itself.
-/// An Android one passes scrcpy's bytes through, video one way and input the other.
+/// An Android screen passes scrcpy's bytes through, video one way and input the other; an iOS one is in [[simdeck.server.ios]].
 namespace simdeck.server.screens
 
 const PROTOCOL: str = "simdeck."
@@ -12,7 +11,7 @@ const VIDEO_CHUNK: u64 = 1 << 18
 const OPEN_LIMIT_S: u64 = 60
 
 const TEXT: u8 = 0x1
-const BINARY: u8 = 0x2
+pub const BINARY: u8 = 0x2
 const CLOSE: u8 = 0x8
 
 pub struct Opening {
@@ -60,7 +59,7 @@ priv fn is_device_id(id: str) -> bool {
 }
 
 /// Answers pages one after the other, until `scope` is cancelled.
-pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, scope_token: std.tasks.CancelToken) needs { simdeck.Tools, std.sys.Net, std.sys.Stdio, std.tasks.Tasks } {
+pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, scope_token: std.tasks.CancelToken) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
     while !scope_token.is_cancelled() {
         let page = try { std.sys.Net.accept(listener)? } catch { std.sys.IoError { .. } => {
             // Too many open files, for one: accepting again at once would spin.
@@ -74,47 +73,45 @@ pub fn serve(listener: std.os.Fd, token: str, tools_dir: str, scope_token: std.t
     }
 }
 
-priv fn answer(page: std.os.Fd, token: str, tools_dir: str) needs { simdeck.Tools, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout, std.Malformed } {
+priv fn answer(page: std.os.Fd, token: str, tools_dir: str) needs { simdeck.Tools, simdeck.sim.Apple, simdeck.sim.Kit, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout, std.Malformed } {
     let .Some(opening) = read_head(receive_head(page)?, token) else {
         std.sys.Net.send(page, std.bytes.of_str("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))?
         return
     }
     let accept = http.websocket_accept_key(opening.key)
     std.sys.Net.send(page, std.bytes.of_str("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\nSec-WebSocket-Protocol: ${opening.protocol}\r\n\r\n"))?
-    let script = if opening.platform is .Ios { "ios-screen.sh" } else { "android-screen.sh" }
-    let started = try { simdeck.Tools.run(["$tools_dir/$script", opening.id.clone()], OPEN_LIMIT_S)? } catch {
-        simdeck.ToolError { message, .. } => {
-            say(page, Said { error: .Some(message) })?
-            say_goodbye(page)?
-            return
+    let why = try {
+        match opening.platform {
+            .Ios => simdeck.server.ios.show(page, opening.id)?
+            .Android => show_android(page, opening.id, tools_dir)?
         }
+        return
+    } catch {
+        simdeck.ToolError { message, .. } => message
+        simdeck.sim.SimError { why } => why
+        e => fail e
     }
+    say_error(page, why)?
+    say_goodbye(page)?
+}
+
+priv fn show_android(page: std.os.Fd, id: str, tools_dir: str) needs { simdeck.Tools, std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, simdeck.ToolError } {
+    let started = simdeck.Tools.run(["$tools_dir/android-screen.sh", id.clone()], OPEN_LIMIT_S)?
     let lines = started.lines()
     defer { let _ = simdeck.Tools.run(["kill", lines[0].clone()], simdeck.READ_LIMIT_S) ?? "" }
     if lines.len() < 2 { return }
-    match opening.platform {
-        .Ios => {
-            say(page, Said { address: .Some(lines[1].clone()) })?
-            listen(page, { text => try paste_ios(page, opening.id, text) })?
-        }
-        .Android => pass_scrcpy(page, std.num.parse_u64(lines[1]) ?? 0)?
-    }
+    pass_scrcpy(page, std.num.parse_u64(lines[1]) ?? 0)?
 }
 
 /// What the server tells the page in a text message.
 @derive(std.Json)
-priv struct Said {
-    error: Option<str> = .None
-    // serve-sim's own JSON.
-    address: Option<str> = .None
-    pasted: bool = false
+priv struct Said { error: str }
+
+pub fn say_error(page: std.os.Fd, error: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    std.sys.Net.send(page, http.ws_encode_frame(true, TEXT, std.bytes.of_str(std.json.encode(Said { error: error.clone() })), .None))?
 }
 
-priv fn say(page: std.os.Fd, said: Said) needs { std.sys.Net } fails { std.sys.IoError } {
-    std.sys.Net.send(page, http.ws_encode_frame(true, TEXT, std.bytes.of_str(std.json.encode(said)), .None))?
-}
-
-priv fn say_goodbye(page: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+pub fn say_goodbye(page: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
     std.sys.Net.send(page, http.ws_encode_frame(true, CLOSE, [], .None))?
 }
 
@@ -135,8 +132,8 @@ priv fn receive_head(page: std.os.Fd) -> str needs { std.sys.Net, std.tasks.Task
     }
 }
 
-/// Hands each of the page's messages to `take` until the page closes.
-priv fn listen(page: std.os.Fd, take: |[u8]| -> Result<(), std.sys.IoError>) needs { std.sys.Net } fails { std.sys.IoError } {
+/// Hands each of the page's messages to `take`, with whether it is text, until the page closes.
+pub fn listen(page: std.os.Fd, take: |bool, [u8]| -> Result<(), std.sys.IoError>) needs { std.sys.Net } fails { std.sys.IoError } {
     let rx = std.bytes.Bytes.new()
     loop {
         match http.ws_decode_frame(rx, MESSAGE_MAX) {
@@ -146,20 +143,11 @@ priv fn listen(page: std.os.Fd, take: |[u8]| -> Result<(), std.sys.IoError>) nee
             .Frame { frame, consumed } => {
                 rx.consume(consumed)
                 if frame.opcode == CLOSE { return }
-                if frame.opcode == TEXT || frame.opcode == BINARY { take(frame.payload)? }
+                if frame.opcode == TEXT || frame.opcode == BINARY { take(frame.opcode == TEXT, frame.payload)? }
             }
             .TooLarge { .. } | .Malformed => return
         }
     }
-}
-
-priv fn paste_ios(page: std.os.Fd, id: str, text: [u8]) needs { simdeck.Tools, std.sys.Net } fails { std.sys.IoError } {
-    let clean = try { std.text.from_utf8_slice(text)?.clone() } catch { std.Malformed { .. } => return }
-    let said = try {
-        let _ = simdeck.Tools.run(["/bin/sh", "-c", "printf %s \"$1\" | LC_ALL=en_US.UTF-8 xcrun simctl pbcopy \"$0\"", id.clone(), clean], simdeck.READ_LIMIT_S)?
-        Said { pasted: true }
-    } catch { simdeck.ToolError { message, .. } => Said { error: .Some(message) } }
-    say(page, said)?
 }
 
 priv fn pass_scrcpy(page: std.os.Fd, port: u64) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
@@ -171,7 +159,7 @@ priv fn pass_scrcpy(page: std.os.Fd, port: u64) needs { std.sys.Net, std.tasks.T
     defer std.sys.Net.close_quiet(move control)
     scope {
         let pump = fork { try pass_video(video, page) }
-        let heard = try listen(page, { bytes => try std.sys.Net.send(control, bytes) })
+        let heard = try listen(page, { _, bytes => try std.sys.Net.send(control, bytes) })
         std.tasks.Task.cancel(move pump)
         heard?
     }

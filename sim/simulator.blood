@@ -1,0 +1,36 @@
+/// A booted simulator, reached through Xcode's private CoreSimulator, as serve-sim does.
+namespace simdeck.sim
+
+const RTLD_NOW: i32 = 2
+const BOOTED: u64 = 3
+
+@derive(Copy)
+pub struct Simulator { device: u64, kit: u64 }
+
+/// `developer_dir` is what `xcode-select -p` prints. Close it with [[Simulator.close]].
+pub fn open(udid: str, developer_dir: str) -> Simulator needs { Apple } fails { SimError } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let _ = Apple.dlopen(c"/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW)
+    let kit: u64 = 0
+    let dir: u64 = 0
+    provide { std.mem.Arena } {
+        try {
+            let path = std.ffi.CStr.from_str("$developer_dir/Library/PrivateFrameworks/SimulatorKit.framework/SimulatorKit")?
+            kit = Apple.dlopen(path, RTLD_NOW)
+            dir = string(std.ffi.CStr.from_str(developer_dir)?)
+        } catch { std.Malformed { .. } => fail SimError { why: "Xcode's path is not usable" } }
+    }
+    let context = ask_2(Apple.class(c"SimServiceContext"), c"sharedServiceContextForDeveloperDir:error:", dir, 0)
+    let devices = ask(ask_1(context, c"defaultDeviceSetWithError:", 0), c"devices")
+    for i in 0..ask(devices, c"count") {
+        let device = ask_1(devices, c"objectAtIndex:", i)
+        if text_of(ask(ask(device, c"UDID"), c"UUIDString")) != udid { continue }
+        return Simulator { device: Apple.retain(device), kit }
+    }
+    fail SimError { why: if devices == 0 { "this Xcode does not let simdeck reach its simulators" } else { "no such simulator" } }
+}
+
+pub fn Simulator.close(s: Simulator) needs { Apple } { Apple.release(s.device) }
+
+pub fn Simulator.booted(s: Simulator) -> bool needs { Apple } { ask(s.device, c"state") == BOOTED }

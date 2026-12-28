@@ -1,0 +1,58 @@
+/// Touches and keys, as Simulator.app sends them up to Xcode 26.
+namespace simdeck.sim
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Down, Move, Up }
+
+const TOUCH_SCREEN: u32 = 0x32
+const PRESSED: i32 = 1
+const RELEASED: i32 = 2
+
+pub struct Input {
+    client: u64
+    touch_message: u64
+    key_message: u64
+    touch: Option<(f64, f64)>
+    held: Vec<u32>
+}
+
+pub fn Simulator.input(s: Simulator) -> Input needs { Apple } fails { SimError } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let touch_message = Apple.dlsym(s.kit, c"IndigoHIDMessageForMouseNSEvent")
+    let key_message = Apple.dlsym(s.kit, c"IndigoHIDMessageForKeyboardArbitrary")
+    let made = ask(Apple.class(c"_TtC12SimulatorKit24SimDeviceLegacyHIDClient"), c"alloc")
+    let client = ask_2(made, c"initWithDevice:error:", s.device, 0)
+    if s.kit == 0 || touch_message == 0 || key_message == 0 || client == 0 {
+        fail SimError { why: "this Xcode does not take touches from simdeck" }
+    }
+    Input { client, touch_message, key_message, touch: .None, held: [] }
+}
+
+/// `x` and `y` go from 0 to 1; `edge` is 3 for a swipe that starts under the screen, 0 otherwise.
+pub fn Input.touch(mut i: Input, phase: Phase, x: f64, y: f64, edge: u32) needs { Apple, Kit } {
+    i.touch = if phase is .Up { .None } else { .Some((x, y)) }
+    let kind = if phase is .Up { RELEASED } else { PRESSED }
+    i.deliver(Kit.touch_message(i.touch_message, Point { x, y }, 0, TOUCH_SCREEN, kind, 1.0, 1.0, edge))
+}
+
+/// `usage` is a key of USB HID page 7.
+pub fn Input.key(mut i: Input, down: bool, usage: u32) needs { Apple, Kit } {
+    i.held.retain({ held => held != usage })
+    if down { i.held.push(usage) }
+    i.deliver(Kit.key_message(i.key_message, usage, if down { 1 } else { 2 }))
+}
+
+priv fn Input.deliver(i: Input, message: u64) needs { Apple } {
+    if message == 0 { return }
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    Apple.send_input(i.client, Apple.selector(c"sendWithMessage:freeWhenDone:completionQueue:completion:"), message, true, 0, 0)
+}
+
+/// Lifts the finger and the keys still down, which the simulator would hold for ever.
+pub fn Input.close(mut i: Input) needs { Apple, Kit } {
+    if i.touch is .Some((x, y)) { i.touch(.Up, x, y, 0) }
+    for usage in i.held.clone() { i.key(false, usage) }
+    Apple.release(i.client)
+}

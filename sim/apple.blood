@@ -1,0 +1,91 @@
+/// What simdeck calls in macOS and in Xcode. Every object is its address, 0 being nil.
+namespace simdeck.sim
+
+@repr(C) @derive(Copy)
+pub struct Point { x: f64, y: f64 }
+
+@repr(C) @derive(Copy)
+pub struct Time { value: i64, timescale: i32, flags: u32, epoch: i64 }
+
+// Shareable: these take calls from any thread, and one task alone uses each object made with them.
+pub shareable extern service Apple {
+    fn calloc(count: u64, size: u64) -> u64 = "calloc"
+    fn free(at: u64) = "free"
+    fn load(mut to: u64, from: u64, size: u64) -> u64 = "memcpy"
+    fn store(to: u64, mut from: u64, size: u64) -> u64 = "memcpy"
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn class(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn push_pool() -> u64 = "objc_autoreleasePoolPush"
+    fn pop_pool(pool: u64) = "objc_autoreleasePoolPop"
+    fn send(object: u64, selector: u64) -> u64 = "objc_msgSend"
+    fn send_1(object: u64, selector: u64, a: u64) -> u64 = "objc_msgSend"
+    fn send_2(object: u64, selector: u64, a: u64, b: u64) -> u64 = "objc_msgSend"
+    fn send_text(object: u64, selector: u64, a: std.ffi.CStr) -> u64 = "objc_msgSend"
+    fn send_input(object: u64, selector: u64, message: u64, free_when_done: bool, queue: u64, done: u64) = "objc_msgSend"
+    fn utf8(object: u64, selector: u64) -> Option<std.ffi.CStr> = "objc_msgSend"
+    fn copy_data(object: u64, selector: u64, @ptr mut to: [u8], length: u64) = "objc_msgSend"
+    fn retain(object: u64) -> u64 = "CFRetain"
+    fn release(object: u64) = "CFRelease"
+
+    fn surface_seed(surface: u64) -> u32 = "IOSurfaceGetSeed"
+    fn wrap_surface(allocator: u64, surface: u64, attributes: u64, mut out: u64) -> i32 = "CVPixelBufferCreateWithIOSurface"
+    fn width_of(picture: u64) -> u64 = "CVPixelBufferGetWidth"
+    fn height_of(picture: u64) -> u64 = "CVPixelBufferGetHeight"
+
+    fn open_encoder(
+        allocator: u64, width: i32, height: i32, codec: u32, specification: u64, attributes: u64, data_allocator: u64,
+        encoded: std.ffi.CFn<fn(u64, u64, i32, u32, u64) -> ()>, context: u64, mut out: u64,
+    ) -> i32 = "VTCompressionSessionCreate"
+    @c_symbol("simdeck_frame_encoded")
+    fn encoded() -> std.ffi.CFn<fn(u64, u64, i32, u32, u64) -> ()>
+    fn set_property(encoder: u64, key: u64, value: u64) -> i32 = "VTSessionSetProperty"
+    fn encode(encoder: u64, picture: u64, move at: Time, move duration: Time, options: u64, frame: u64, flags: u64) -> i32 = "VTCompressionSessionEncodeFrame"
+    fn finish(encoder: u64, move until: Time) -> i32 = "VTCompressionSessionCompleteFrames"
+    fn invalidate(encoder: u64) = "VTCompressionSessionInvalidate"
+
+    fn sample_data(sample: u64) -> u64 = "CMSampleBufferGetDataBuffer"
+    fn sample_format(sample: u64) -> u64 = "CMSampleBufferGetFormatDescription"
+    fn sample_attachments(sample: u64, create: bool) -> u64 = "CMSampleBufferGetSampleAttachmentsArray"
+    fn data_length(data: u64) -> u64 = "CMBlockBufferGetDataLength"
+    fn copy_block(data: u64, from: u64, length: u64, @ptr mut to: [u8]) -> i32 = "CMBlockBufferCopyDataBytes"
+    fn format_extension(format: u64, key: u64) -> u64 = "CMFormatDescriptionGetExtension"
+}
+
+/// Functions of SimulatorKit, known only by their address.
+pub shareable extern service Kit {
+    @indirect fn touch_message(f: u64, at: Point, second: u64, target: u32, kind: i32, width: f64, height: f64, edge: u32) -> u64
+    @indirect fn key_message(f: u64, usage: u32, direction: u32) -> u64
+}
+
+pub struct SimError { pub why: str }
+
+priv fn responds(object: u64, name: std.ffi.CStr) -> bool needs { Apple } {
+    // Only the low byte of a BOOL is set.
+    object != 0 && Apple.send_1(object, Apple.selector(c"respondsToSelector:"), Apple.selector(name)) & 0xff != 0
+}
+
+// These frameworks are private: a method another Xcode dropped answers nil here, instead of ending the process.
+fn ask(object: u64, name: std.ffi.CStr) -> u64 needs { Apple } {
+    if responds(object, name) { Apple.send(object, Apple.selector(name)) } else { 0 }
+}
+
+fn ask_1(object: u64, name: std.ffi.CStr, a: u64) -> u64 needs { Apple } {
+    if responds(object, name) { Apple.send_1(object, Apple.selector(name), a) } else { 0 }
+}
+
+fn ask_2(object: u64, name: std.ffi.CStr, a: u64, b: u64) -> u64 needs { Apple } {
+    if responds(object, name) { Apple.send_2(object, Apple.selector(name), a, b) } else { 0 }
+}
+
+fn string(text: std.ffi.CStr) -> u64 needs { Apple } {
+    Apple.send_text(Apple.class(c"NSString"), Apple.selector(c"stringWithUTF8String:"), text)
+}
+
+fn text_of(object: u64) -> str needs { Apple } {
+    let text = ask(object, c"description")
+    if text == 0 { return "" }
+    let .Some(utf8) = Apple.utf8(text, Apple.selector(c"UTF8String")) else { return "" }
+    utf8.to_str() ?? ""
+}

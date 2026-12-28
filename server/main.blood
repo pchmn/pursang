@@ -1,7 +1,7 @@
 namespace simdeck.server
 
 pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
-    provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.tasks.PoolTasks, simdeck.Tools.Live, simdeck.Deck.Memory, simdeck.sim.Apple, simdeck.sim.Kit } {
         let token = std.sys.Env.var("SIMDECK_TOKEN") ?? new_token()?
         let port = std.num.parse_u64(std.sys.Env.var("SIMDECK_PORT") ?? "0") ?? 0
         let avd_dir = simdeck.android.avd_dir()
@@ -56,7 +56,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
                 1
             }
         }
-    }
+    } }
 }
 
 priv fn new_token() -> str needs { std.sys.Random } fails { std.os.Errno } {

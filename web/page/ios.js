@@ -1,97 +1,128 @@
-// serve-sim's side of an iOS screen: the relay gives its address, then the page talks to it directly.
+// The page's side of server/ios.blood.
 import { usageOf } from './keys.js'
 
-const [TOUCH, BUTTON, KEY, SCROLL] = [0x03, 0x04, 0x06, 0x0b]
-const [DESCRIPTION, KEYFRAME, DELTA] = [1, 2, 3]
-const [COMMAND, LETTER_V] = [0xe3, 0x19]
+const [TOUCH, KEY, HOME] = [1, 2, 3]
+const PHASE = { down: 0, move: 1, up: 2 }
+const [DESCRIPTION, KEYFRAME] = [1, 2]
+const COMMAND = 0xe3
 // A touch that begins under it is the swipe that goes home.
 const HOME_EDGE = 0.97
 const BOTTOM = 3
-const encoder = new TextEncoder()
 const hex = byte => byte.toString(16).padStart(2, '0')
 
-export function iosDevice({ socket, video, signal, fail }) {
-  let input = null
-  let edge
-  const send = (tag, body) => {
-    if (input?.readyState !== WebSocket.OPEN) return
-    const json = encoder.encode(JSON.stringify(body))
-    const message = new Uint8Array(1 + json.length)
-    message[0] = tag
-    message.set(json, 1)
-    input.send(message)
+export function iosDevice({ socket, video, signal }) {
+  let edge = 0
+  const send = data => { if (socket.readyState === WebSocket.OPEN) socket.send(data) }
+  const turnTouch = (phase, x, y) => {
+    const view = new DataView(new ArrayBuffer(7))
+    view.setUint8(0, TOUCH)
+    view.setUint8(1, PHASE[phase])
+    view.setUint8(2, edge)
+    view.setUint16(3, Math.round(x * 0xffff))
+    view.setUint16(5, Math.round(y * 0xffff))
+    send(view.buffer)
   }
+  const wheel = wheelFinger(turnTouch)
+  signal.addEventListener('abort', wheel.lift)
+
   const held = new Set()
   const turnKey = (down, usage) => {
     down ? held.add(usage) : held.delete(usage)
-    send(KEY, { type: down ? 'down' : 'up', usage })
+    send(new Uint8Array([KEY, down ? 1 : 0, usage]))
   }
-  const shortcut = usage => {
-    turnKey(true, COMMAND)
-    turnKey(true, usage)
-    turnKey(false, usage)
-    turnKey(false, COMMAND)
-  }
-
-  const readVideo = async url => {
-    const answer = await fetch(url, { signal })
-    if (!answer.ok) throw Error(`serve-sim answered ${answer.status}`)
-    const reader = answer.body.getReader()
-    let rest = new Uint8Array(0)
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) throw Error('the stream ended')
-      const bytes = new Uint8Array(rest.length + value.length)
-      bytes.set(rest)
-      bytes.set(value, rest.length)
-      const view = new DataView(bytes.buffer)
-      let at = 0
-      while (bytes.length - at >= 5) {
-        const size = view.getUint32(at)
-        if (bytes.length - at < 4 + size) break
-        const payload = bytes.subarray(at + 5, at + 4 + size)
-        const tag = bytes[at + 4]
-        if (tag === DESCRIPTION) video.configure({ codec: `avc1.${[...payload.subarray(1, 4)].map(hex).join('')}`, description: payload.slice() })
-        else if (tag === KEYFRAME || tag === DELTA) video.decode(tag === KEYFRAME, payload)
-        at += 4 + size
-      }
-      rest = bytes.slice(at)
-    }
-  }
-
-  const connect = ({ url, port, device, token }) => {
-    const path = `helper/${device}`
-    readVideo(`${url}/${path}/stream.avcc?token=${encodeURIComponent(token)}`).catch(error => {
-      if (!signal.aborted) fail(`The screen was lost: ${error.message}.`)
-    })
-    input = new WebSocket(`ws://127.0.0.1:${port}/${path}/ws`, [`serve-sim.token.${token}`])
-    signal.addEventListener('abort', () => input.close())
-    input.addEventListener('close', () => fail('The screen was lost.'))
-  }
-
-  const paste = text => { if (socket.readyState === WebSocket.OPEN) socket.send(text) }
 
   return {
-    receive() {},
-    hear(message) {
-      if (message.address) connect(JSON.parse(message.address))
-      if (message.pasted) shortcut(LETTER_V)
+    hear() {},
+    receive(bytes) {
+      const payload = bytes.subarray(1)
+      if (bytes[0] === DESCRIPTION) video.configure({ codec: `avc1.${[...payload.subarray(1, 4)].map(hex).join('')}`, description: payload.slice() })
+      else video.decode(bytes[0] === KEYFRAME, payload)
     },
     touch(phase, { x, y }) {
-      if (phase === 'down') edge = y > HOME_EDGE ? BOTTOM : undefined
-      send(TOUCH, { type: { down: 'begin', move: 'move', up: 'end' }[phase], x, y, edge })
+      if (phase === 'down') {
+        wheel.lift()
+        edge = y > HOME_EDGE ? BOTTOM : 0
+      }
+      turnTouch(phase, x, y)
+      if (phase === 'up') edge = 0
     },
-    scroll(dx, dy, { x, y }) { send(SCROLL, { dx, dy, x, y }) },
-    press(button) { send(BUTTON, { button }) },
+    scroll: wheel.scroll,
+    press() { send(new Uint8Array([HOME])) },
     key(down, { code, metaKey }) {
       const usage = usageOf(code)
       if (usage === undefined) return false
       // macOS sends no keyup for a key held with Cmd.
-      if (metaKey && down) shortcut(usage)
-      else if (down || held.has(usage)) turnKey(down, usage)
+      if (metaKey && down) {
+        turnKey(true, COMMAND)
+        turnKey(true, usage)
+        turnKey(false, usage)
+        turnKey(false, COMMAND)
+      } else if (down || held.has(usage)) turnKey(down, usage)
       return true
     },
     releaseKeys() { for (const usage of held) turnKey(false, usage) },
-    paste,
+    paste: send,
+  }
+}
+
+const STEP_MS = 20
+const IDLE_MS = 100
+// Dragging from the very edge would open the notifications or go home.
+const MARGIN = 0.08
+const MAX_PENDING = 4
+const inside = value => Math.min(1 - MARGIN, Math.max(MARGIN, value))
+const capped = value => Math.min(MAX_PENDING, Math.max(-MAX_PENDING, value))
+
+// The simulator has no wheel: a finger drags the content instead.
+function wheelFinger(turnTouch) {
+  let at = null
+  let anchor = null
+  let [leftX, leftY] = [0, 0]
+  let last = 0
+  let timer = 0
+
+  const lift = () => {
+    clearInterval(timer)
+    timer = 0;
+    [leftX, leftY] = [0, 0]
+    if (at) turnTouch('up', at.x, at.y)
+    at = null
+  }
+  const step = () => {
+    if (!leftX && !leftY) {
+      if (performance.now() - last > IDLE_MS) lift()
+      return
+    }
+    if (!at) {
+      at = anchor
+      return turnTouch('down', at.x, at.y)
+    }
+    const next = { x: inside(at.x - leftX), y: inside(at.y - leftY) }
+    leftX -= at.x - next.x
+    leftY -= at.y - next.y
+    if (Math.abs(leftX) < 1e-6) leftX = 0
+    if (Math.abs(leftY) < 1e-6) leftY = 0
+    at = next
+    turnTouch('move', at.x, at.y)
+    if (!leftX && !leftY) return
+    // Out of room: lift, and take the content again from the other side.
+    turnTouch('up', at.x, at.y)
+    at = null
+    anchor = {
+      x: leftX ? (leftX > 0 ? 1 - MARGIN : MARGIN) : next.x,
+      y: leftY ? (leftY > 0 ? 1 - MARGIN : MARGIN) : next.y,
+    }
+  }
+
+  return {
+    lift,
+    scroll(dx, dy, { x, y }) {
+      last = performance.now()
+      leftX = capped(leftX + dx)
+      leftY = capped(leftY + dy)
+      if (timer) return
+      anchor = { x: inside(x), y: inside(y) }
+      timer = setInterval(step, STEP_MS)
+    },
   }
 }

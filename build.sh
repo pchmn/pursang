@@ -18,11 +18,7 @@ if ! is_scrcpy; then
     curl -fsSL -o dist/tools/scrcpy-server "https://github.com/Genymobile/scrcpy/releases/download/v$scrcpy/scrcpy-server-v$scrcpy"
     is_scrcpy || { rm dist/tools/scrcpy-server; echo "scrcpy-server is not the expected file" >&2; exit 1; }
 fi
-cp tools/*.sh tools/package.json tools/package-lock.json dist/tools/
-if ! cmp -s tools/package-lock.json dist/tools/node_modules/.simdeck-lock; then
-    npm ci --prefix dist/tools --no-audit --no-fund
-    cp tools/package-lock.json dist/tools/node_modules/.simdeck-lock
-fi
+cp tools/*.sh dist/tools/
 
 app=dist/simdeck.app/Contents
 mkdir -p dist/web "$app/MacOS"

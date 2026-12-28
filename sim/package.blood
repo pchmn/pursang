@@ -1,0 +1,16 @@
+Package {
+    name: "simdeck.sim"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "@indirect", "calloc", "free", "memcpy", "dlopen", "dlsym"
+            "objc_getClass", "sel_registerName", "objc_msgSend", "objc_autoreleasePoolPush", "objc_autoreleasePoolPop"
+            "CFRetain", "CFRelease"
+            "IOSurfaceGetSeed", "CVPixelBufferCreateWithIOSurface", "CVPixelBufferGetWidth", "CVPixelBufferGetHeight"
+            "VTCompressionSession*", "VTSessionSetProperty"
+            "CMSampleBufferGet*", "CMBlockBufferGetDataLength", "CMBlockBufferCopyDataBytes", "CMFormatDescriptionGetExtension"
+            "simdeck_frame_encoded"
+        ]
+        macos: Link { frameworks: ["Foundation", "IOSurface", "CoreVideo", "CoreMedia", "VideoToolbox"] }
+    }
+}

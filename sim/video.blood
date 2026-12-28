@@ -1,0 +1,146 @@
+/// The simulator's screen as H.264: its framebuffer goes to the Mac's encoder without a copy.
+namespace simdeck.sim
+
+@derive(Copy, Eq, Show)
+pub enum Part { Description, Key, Delta }
+
+const H264: u32 = 0x61766331
+const BITS_PER_SECOND: i32 = 8_000_000
+const FRAMES_PER_SECOND: i32 = 60
+const TIME_VALID: u32 = 1
+
+pub linear struct Video {
+    screen: u64
+    surface: u64
+    seed: u32
+    encoder: u64
+    // Where the encoder's thread leaves the sample it made.
+    slot: u64
+    size: (u64, u64)
+    frames: i64
+}
+
+pub fn Simulator.video(s: Simulator) -> Video needs { Apple } fails { SimError } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let io = ask(s.device, c"io")
+    let _ = ask(io, c"updateIOPorts")
+    let ports = ask(io, c"deviceIOPorts")
+    for i in 0..ask(ports, c"count") {
+        let port = ask_1(ports, c"objectAtIndex:", i)
+        if text_of(ask(port, c"portIdentifier")) != "com.apple.framebuffer.display" { continue }
+        let screen = ask(port, c"descriptor")
+        // The other displays, such as CarPlay's, have none.
+        let surface = ask(screen, c"framebufferSurface")
+        if surface == 0 { continue }
+        return Video { screen: Apple.retain(screen), surface: Apple.retain(surface), seed: 0, encoder: 0, slot: Apple.calloc(1, 8), size: (0, 0), frames: 0 }
+    }
+    fail SimError { why: "this simulator shows no screen" }
+}
+
+/// Whether the screen changed since the last frame taken.
+pub fn Video.changed(v: Video) -> bool needs { Apple } { v.frames == 0 || Apple.surface_seed(v.surface) != v.seed }
+
+/// Follows the screen when the simulator replaced its framebuffer.
+pub fn Video.refresh(mut v: Video) needs { Apple } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    let surface = ask(v.screen, c"framebufferSurface")
+    if surface == 0 || surface == v.surface { return }
+    Apple.release(v.surface)
+    v.surface = Apple.retain(surface)
+    v.seed = 0
+}
+
+/// Encodes the screen as it is now. Answers what a decoder needs, in order, or nothing for a frame skipped.
+pub fn Video.frame(mut v: Video) -> Vec<(Part, Vec<u8>)> needs { Apple } fails { SimError } {
+    let pool = Apple.push_pool()
+    defer Apple.pop_pool(pool)
+    v.seed = Apple.surface_seed(v.surface)
+    let picture: u64 = 0
+    if Apple.wrap_surface(0, v.surface, 0, mut picture) != 0 || picture == 0 { fail SimError { why: "the screen could not be read" } }
+    defer Apple.release(picture)
+    let size = (Apple.width_of(picture), Apple.height_of(picture))
+    if v.encoder == 0 || size != v.size { v.open_encoder(size)? }
+    v.frames += 1
+    let at = Time { value: v.frames, timescale: FRAMES_PER_SECOND, flags: TIME_VALID, epoch: 0 }
+    let none = Time { value: 0, timescale: 0, flags: 0, epoch: 0 }
+    let sample: u64 = 0
+    let _ = Apple.store(v.slot, mut sample, 8)
+    let status = Apple.encode(v.encoder, picture, at, none, 0, 0, 0)
+    // Returns once `encoded` ran, so the slot is no longer written after this.
+    let _ = Apple.finish(v.encoder, none)
+    let _ = Apple.load(mut sample, v.slot, 8)
+    if status != 0 { fail SimError { why: "the screen could not be encoded ($status)" } }
+    // The encoder skips a frame when it is over its bit rate.
+    if sample == 0 { return [] }
+    defer Apple.release(sample)
+    parts_of(sample)
+}
+
+priv fn Video.open_encoder(mut v: Video, size: (u64, u64)) needs { Apple } fails { SimError } {
+    v.close_encoder()
+    let yes = ask_1(Apple.class(c"NSNumber"), c"numberWithBool:", 1)
+    let no = ask_1(Apple.class(c"NSNumber"), c"numberWithBool:", 0)
+    // It also marks the stream as never reordered; a browser would otherwise hold several frames back.
+    let fast = ask_2(Apple.class(c"NSDictionary"), c"dictionaryWithObject:forKey:", yes, string(c"EnableLowLatencyRateControl"))
+    let encoder: u64 = 0
+    let status = Apple.open_encoder(0, size.0.to_i32(), size.1.to_i32(), H264, fast, 0, 0, Apple.encoded(), v.slot, mut encoder)
+    if status != 0 || encoder == 0 { fail SimError { why: "this Mac's video encoder did not start ($status)" } }
+    v.encoder = encoder
+    v.size = size
+    let _ = Apple.set_property(encoder, string(c"RealTime"), yes)
+    let _ = Apple.set_property(encoder, string(c"ProfileLevel"), string(c"H264_High_AutoLevel"))
+    let _ = Apple.set_property(encoder, string(c"AllowFrameReordering"), no)
+    let _ = Apple.set_property(encoder, string(c"PrioritizeEncodingSpeedOverQuality"), yes)
+    let _ = Apple.set_property(encoder, string(c"AverageBitRate"), number(BITS_PER_SECOND))
+    let _ = Apple.set_property(encoder, string(c"ExpectedFrameRate"), number(FRAMES_PER_SECOND))
+    // The page never joins a stream under way, so it needs no other key frame than the first.
+    let _ = Apple.set_property(encoder, string(c"MaxKeyFrameInterval"), number(FRAMES_PER_SECOND * 60))
+}
+
+priv fn number(value: i32) -> u64 needs { Apple } { ask_1(Apple.class(c"NSNumber"), c"numberWithInt:", value.to_u64()) }
+
+priv fn Video.close_encoder(mut v: Video) needs { Apple } {
+    if v.encoder == 0 { return }
+    Apple.invalidate(v.encoder)
+    Apple.release(v.encoder)
+    v.encoder = 0
+}
+
+pub fn Video.close(move v: Video) needs { Apple } {
+    v.close_encoder()
+    let Video { screen, surface, slot, .. } = move v
+    Apple.release(surface)
+    Apple.release(screen)
+    Apple.free(slot)
+}
+
+@c_fn("simdeck_frame_encoded")
+priv fn simdeck_frame_encoded(slot: u64, _frame: u64, status: i32, _flags: u32, sample: u64) {
+    if status != 0 || sample == 0 { return }
+    provide { Apple } {
+        let kept = Apple.retain(sample)
+        let _ = Apple.store(slot, mut kept, 8)
+    }
+}
+
+priv fn parts_of(sample: u64) -> Vec<(Part, Vec<u8>)> needs { Apple } {
+    let parts: Vec<(Part, Vec<u8>)> = []
+    let attachments = Apple.sample_attachments(sample, false)
+    let key = attachments == 0 || ask_1(ask_1(attachments, c"objectAtIndex:", 0), c"objectForKey:", string(c"NotSync")) == 0
+    if key {
+        let atoms = Apple.format_extension(Apple.sample_format(sample), string(c"SampleDescriptionExtensionAtoms"))
+        let description = ask_1(atoms, c"objectForKey:", string(c"avcC"))
+        let bytes: Vec<u8> = Vec.filled(ask(description, c"length"), 0)
+        let length = bytes.len()
+        if length != 0 { Apple.copy_data(description, Apple.selector(c"getBytes:length:"), mut bytes, length) }
+        parts.push((Part.Description, bytes))
+    }
+    let data = Apple.sample_data(sample)
+    if data == 0 { return [] }
+    let bytes: Vec<u8> = Vec.filled(Apple.data_length(data), 0)
+    let length = bytes.len()
+    if Apple.copy_block(data, 0, length, mut bytes) == 0 { parts.push((if key { Part.Key } else { Part.Delta }, bytes)) }
+    parts
+}

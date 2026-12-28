@@ -1,8 +1,11 @@
 Package {
     name: "simdeck.server"
     entry: "simdeck.server.main"
+    // For the `std.Unsafe` that main opens.
+    ffi: Ffi {}
     deps: [
         Dep { name: "simdeck" }
+        Dep { name: "simdeck.sim", allow_ffi: true }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
 }
