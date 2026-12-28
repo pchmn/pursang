@@ -29,15 +29,16 @@ priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, simdeck.Tools, simdec
     }
 }
 
-priv fn show() needs { simdeck.Deck, simdeck.Tools, Stage, simdeck.sim.Apple, ui.WindowHost, ui.MacUnsafeHost } {
-    let theme: ui.tokens.Theme = if dark_mode() { .Dark } else { .Light }
+priv fn show() needs { std.sys.Env, simdeck.Deck, Stage, simdeck.sim.Apple, ui.WindowHost, ui.MacUnsafeHost } {
     let spec = ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size { w: 440.0, h: 820.0 }, min: .Some(ui.app.Size { w: 340.0, h: 260.0 }) }
-        theme
+        theme: .Dark
     }
-    let state = simdeck.view.State { theme, top: 28.0, has_screens: true, window: false }
+    let state = simdeck.view.State { top: 28.0, has_screens: true, window: false }
     let r = ui.app.Runner.open<ui.app.Main, simdeck.view.Msg>()
     defer r.close()
+    r.font(simdeck.view.TITLES, ".AppleSystemUIFont", 3)
+    if std.sys.Env.var("SIMDECK_FONTS") is .Some(dir) { r.font(simdeck.view.TITLES, "$dir/titles.ttf") }
     // How long the window waits before it looks at the deck again, which cannot wake it.
     r.set_idle_wait_ms(250)
     let read_at: u64 = 0
@@ -68,12 +69,4 @@ priv fn show() needs { simdeck.Deck, simdeck.Tools, Stage, simdeck.sim.Apple, ui
         let _ = r.with_window(ui.app.MAIN, { mut sh => drawn = open.bind(mut sh) })
         if drawn { r.invalidate_all() }
     }
-}
-
-// macOS has the key only in dark mode; `defaults` fails without it.
-priv fn dark_mode() -> bool needs { simdeck.Tools } {
-    try {
-        let _ = simdeck.Tools.run(["defaults", "read", "-g", "AppleInterfaceStyle"], 5)?
-        true
-    } catch { simdeck.ToolError { .. } => false }
 }

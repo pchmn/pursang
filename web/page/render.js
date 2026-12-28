@@ -13,6 +13,7 @@ const FACES = {
   [FACE.mono]: '400 {s}px ui-monospace,SFMono-Regular,Menlo,monospace',
   [FACE.light]: '300 {s}px system-ui,sans-serif',
   [FACE.tabularMono]: '400 {s}px ui-monospace,SFMono-Regular,Menlo,monospace',
+  [FACE.user]: '400 {s}px Titles,system-ui,sans-serif', // simdeck: the titles
 }
 
 export const load = async path => {

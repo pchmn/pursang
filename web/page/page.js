@@ -15,6 +15,8 @@ const ask = (path, init = {}) =>
   fetch(path, { ...init, headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) })
 
 async function main() {
+  // The interface is drawn once: a font that comes later would not show.
+  await document.fonts.load('16px Titles').catch(() => {})
   const surface = await start()
   const { ui } = surface
   const { exports, handle, guard } = ui
@@ -123,14 +125,6 @@ async function main() {
     }
   }
   for (const type of ['pointerup', 'keyup', 'click']) window.addEventListener(type, () => setTimeout(sendJobs))
-
-  const light = matchMedia('(prefers-color-scheme: light)')
-  const useTheme = () => {
-    guard(() => exports.use_light_theme(handle, light.matches ? 1 : 0))
-    surface.redraw()
-  }
-  light.addEventListener('change', useTheme)
-  useTheme()
 
   const readIfShown = () => { if (!document.hidden && !ui.dead) void read() }
   document.addEventListener('visibilitychange', () => {

@@ -21,12 +21,13 @@ fi
 cp tools/*.sh dist/tools/
 
 app=dist/simdeck.app/Contents
-mkdir -p dist/web "$app/MacOS" "$app/Resources/tools"
+mkdir -p dist/web "$app/MacOS" "$app/Resources/tools" "$app/Resources/fonts"
 "$blood" build simdeck.web --emit cdylib --target wasm32-unknown-unknown --opt z -o dist/web/surface.wasm
 "$blood" build simdeck.server.main -o dist/simdeck-server
 "$blood" build simdeck.app.main -o "$app/MacOS/simdeck-app"
-cp web/page/*.js web/page/ui.wgsl web/page/index.html web/page/LICENSE dist/web/
+cp web/page/*.js web/page/ui.wgsl web/page/index.html web/page/LICENSE view/fonts/titles.ttf dist/web/
 cp app/Info.plist "$app/"
+cp view/fonts/* "$app/Resources/fonts/"
 cp dist/tools/* "$app/Resources/tools/"
 cp app/launch.sh "$app/MacOS/simdeck"
 chmod +x "$app/MacOS/simdeck"

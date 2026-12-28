@@ -20,9 +20,10 @@ const PAGE_FILE: u32 = 5
 const SCREENS: u32 = 6
 
 // The only files served, so a path cannot reach another one.
-const PAGE_FILES: [(str, str); 14] = [
+const PAGE_FILES: [(str, str); 15] = [
     ("index.html", "text/html; charset=utf-8")
     ("page.js", "text/javascript")
+    ("titles.ttf", "font/ttf")
     ("screen.js", "text/javascript")
     ("ios.js", "text/javascript")
     ("android.js", "text/javascript")

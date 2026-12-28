@@ -34,15 +34,6 @@ pub fn show_notice(handle: u64, text: [u8]) -> bool {
     true
 }
 
-@export("use_light_theme")
-pub fn use_light_theme(handle: u64, light: bool) -> bool {
-    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
-    defer { std.hot.box_put<State>(handle, move s) }
-    s.model.theme = if light { .Light } else { .Dark }
-    s.surface.win.invalidate()
-    true
-}
-
 @derive(std.Json)
 priv struct Ask { path: str, mode: Option<simdeck.Mode>, window: bool }
 

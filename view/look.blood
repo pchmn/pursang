@@ -1,0 +1,137 @@
+/// Colours, type and the small parts the pages are made of.
+namespace simdeck.view
+
+/// The face of titles, which the host registers.
+pub const TITLES: u8 = 16
+
+const BACK: u32 = 0x0a0708
+const TEXT: u32 = 0xf6f0f0
+const DIM: u32 = 0xb5aaac
+const FAINT: u32 = 0x8b7f81
+/// For what runs, what is chosen and the main action, and nothing else.
+const BLOOD: u32 = 0xe0122f
+const BRIGHT: u32 = 0xff4a62
+
+fn ink(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+// Colours blend as light, where a tenth of white already looks a third of the way up.
+fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xffffff, a * a) }
+
+fn px(n: f32) -> ui.Sizing { .Fixed { pt: n } }
+
+fn type_of(size: f32, face: u8, rgb: u32) -> ui.Style { ui.Style { color: .Some(ink(rgb)), font: ui.Font.sized(size, face) } }
+
+/// One line, cut where it doesn't fit. The page measures text only roughly, so nothing hugs its width.
+fn line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, style: ui.Style) {
+    v.text_box(key, text, w, px(std.f32.ceil(style.font.size_pt * 1.42)), v.style(style))
+}
+
+/// The button under a drawing: it has a name for screen readers and shows no text.
+fn unseen(mut v: ui.View<Msg>, label: str, style: ui.Style, move msg: Msg) {
+    v.button_box("button", label, .Fill, .Fill, v.style(ui.Style { font: ui.Font.sized(0.0, 0), pad: ui.Insets.zero(), ..style }), msg)
+}
+
+@derive(Copy, Eq)
+enum Tone { Strong, Soft, Clear }
+
+fn Tone.style(t: Tone) -> ui.Style {
+    match t {
+        .Strong => ui.Style { bg: .Some(ink(BLOOD)), hover_bg: .Some(ink(0xf52a46)), pressed_bg: .Some(ink(0xb80d24)) }
+        .Soft => ui.Style { bg: .Some(white(0.1)), hover_bg: .Some(white(0.17)), pressed_bg: .Some(white(0.23)) }
+        .Clear => ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.1)), pressed_bg: .Some(white(0.17)) }
+    }
+}
+
+@derive(Copy, Eq)
+enum Sign { Play, Stop, Leave, Back, Home, Recents }
+
+/// Drawn here: the page has no system symbols.
+fn sign(mut v: ui.View<Msg>, key: str, what: Sign, size: f32, color: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let pen = ui.canvas.StrokeStyle { width: size * 0.11, ink: color, caps: ui.CAP_ROUND }
+        match what {
+            // Strokes only: the page draws no triangles.
+            .Play => {
+                let fat = ui.canvas.StrokeStyle { width: size * 0.18, ..pen }
+                c.line(spot(size, 0.32, 0.24), spot(size, 0.32, 0.76), fat)
+                c.line(spot(size, 0.32, 0.76), spot(size, 0.76, 0.5), fat)
+                c.line(spot(size, 0.76, 0.5), spot(size, 0.32, 0.24), fat)
+                c.line(spot(size, 0.4, 0.5), spot(size, 0.58, 0.5), fat)
+            }
+            .Stop => c.line(spot(size, 0.5, 0.24), spot(size, 0.5, 0.76), ui.canvas.StrokeStyle { width: size * 0.52, ink: color })
+            .Leave => {
+                c.line(spot(size, 0.6, 0.2), spot(size, 0.32, 0.5), pen)
+                c.line(spot(size, 0.32, 0.5), spot(size, 0.6, 0.8), pen)
+            }
+            .Back => {
+                c.line(spot(size, 0.74, 0.16), spot(size, 0.2, 0.5), pen)
+                c.line(spot(size, 0.2, 0.5), spot(size, 0.74, 0.84), pen)
+                c.line(spot(size, 0.74, 0.84), spot(size, 0.74, 0.16), pen)
+            }
+            .Home => c.arc(spot(size, 0.5, 0.5), size * 0.35, 0.0, 6.2831853, pen)
+            .Recents => {
+                c.line(spot(size, 0.2, 0.2), spot(size, 0.8, 0.2), pen)
+                c.line(spot(size, 0.8, 0.2), spot(size, 0.8, 0.8), pen)
+                c.line(spot(size, 0.8, 0.8), spot(size, 0.2, 0.8), pen)
+                c.line(spot(size, 0.2, 0.8), spot(size, 0.2, 0.2), pen)
+            }
+        }
+    }
+    v.decorative()
+}
+
+// `x` and `y` go from 0 to 1 over a sign.
+priv fn spot(size: f32, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x * size, y * size) }
+
+fn round(mut v: ui.View<Msg>, key: str, what: Sign, label: str, size: f32, tone: Tone, move msg: Msg) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    v.stack(key, ui.Box { w: px(size), h: px(size) }) { mut v =>
+        unseen(mut v, label, ui.Style { corners: .Circle, ..tone.style() }, move msg)
+        v.col("over", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            sign(mut v, "sign", what, size * 0.42, ink(if tone is .Strong { 0xffffff } else if hot { TEXT } else { DIM }))
+        }
+    }
+}
+
+fn pill(mut v: ui.View<Msg>, key: str, label: str, w: ui.Sizing, tone: Tone, move msg: Msg) {
+    let look = type_of(13.0, ui.FACE_SEMIBOLD, if tone is .Strong { 0xffffff } else { TEXT })
+    let style = v.style(ui.Style {
+        corners: .Capsule, color: look.color, font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), text_align: .Some(.Center), pad: ui.Insets.xy(0.0, 10.0), ..tone.style()
+    })
+    v.button_box(key, label, w, px(36.0), style, move msg)
+}
+
+/// A device in small, its screen lit while it runs.
+fn glyph(mut v: ui.View<Msg>, d: simdeck.Device, lit: bool, h: f32) {
+    let wide = d.name.contains("iPad") || d.name.contains("Tablet")
+    let w = h * if wide { 0.74 } else { 0.5 }
+    let base = ui.Style { radius: h * if wide { 0.1 } else { 0.14 }, border_w: 1.5, border: .Some(if lit { ink(BRIGHT) } else { white(0.34) }) }
+    let style = if lit { ui.Style { gradient: .Some(ui.Gradient { from: ink(BRIGHT), to: ink(0x4a0612), vertical: true }), ..base } } else { base }
+    v.col("glyph", ui.Box { w: px(h * 0.8), h: px(h), align: .Center }) { mut v =>
+        v.decorative()
+        v.stack("body", ui.Box { w: px(w), h: px(h) }) { mut v =>
+            v.rect("frame", ui.Box { h: .Fill, style: v.style(style) })
+            if !wide {
+                let hole = if d.platform is .Ios { h * 0.18 } else { h * 0.07 }
+                v.col("top", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: h * 0.1, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.rect("hole", ui.Box { w: px(hole), h: px(h * 0.06), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if lit { white(0.9) } else { white(0.34) }) }) })
+                }
+            }
+        }
+    }
+}
+
+fn alert(mut v: ui.View<Msg>, key: str, text: str) {
+    let style = v.style(ui.Style { radius: 10.0, bg: .Some(ink(0x2c0a11)) })
+    v.col(key, ui.Box { pad: ui.Insets.xy(12.0, 9.0), style }) { mut v =>
+        v.text_box("text", text, .Fill, .Hug, v.style(type_of(12.5, ui.FACE_REGULAR, 0xffb3bd)))
+    }
+}
+
+/// What a page says while it has nothing to show.
+fn waiting(mut v: ui.View<Msg>, key: str, text: str) {
+    v.col(key, ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+        ui.kit.spinner(mut v, "spinner", 28.0, ink(BLOOD))
+        v.text_box("text", text, .Fill, .Hug, v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) }))
+    }
+}

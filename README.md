@@ -13,7 +13,7 @@ open dist/simdeck.app
 | Folder | What it holds |
 |---|---|
 | `core` | the devices, the tools that drive them, the jobs under way |
-| `view` | the interface, with no access to the machine |
+| `view` | the interface, with no access to the machine. Titles are set in [Instrument Serif](https://github.com/Instrument/instrument-serif) (`view/fonts`, OFL), as [Bloodify](https://github.com/awesamarth/bloodify) prepared it; its look follows that app's |
 | `app` | the Mac app: `view` over `core`, in one process. It draws an iOS simulator's own surface, with no video in between, and decodes scrcpy's video for Android |
 | `server` | the local server: `core` over HTTP, and the page's files |
 | `web` | the page: `view` in WebAssembly, and the JavaScript around it |

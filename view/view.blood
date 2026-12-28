@@ -4,6 +4,7 @@ namespace simdeck.view
 pub enum Msg {
     Act { platform: simdeck.Platform, id: str, action: simdeck.Action }
     ToggleWindow
+    Prefer { mode: simdeck.Mode }
     Show { platform: simdeck.Platform }
     OpenScreen { platform: simdeck.Platform, id: str }
     CloseScreen
@@ -46,8 +47,9 @@ pub struct State {
     pub listing: simdeck.Listing = simdeck.Listing { devices: [], problems: [], loading: true }
     // What the host has to say itself, such as a lost server.
     pub notice: Option<str> = .None
-    pub theme: ui.tokens.Theme = ui.tokens.Theme.Dark
     pub shown: simdeck.Platform = simdeck.Platform.Ios
+    // How the next device starts.
+    pub mode: simdeck.Mode = simdeck.Mode.Light
     // Whether a start also opens the device's own window.
     pub window: bool = true
     // Whether the host can show a device's screen in place of its list.
@@ -75,6 +77,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.jobs.push(simdeck.Job { platform, id: move id, action })
         }
         .ToggleWindow => s.window = !s.window
+        .Prefer { mode } => s.mode = mode
         .Show { platform } => {
             if s.shown == platform { return }
             s.shown = platform
@@ -160,228 +163,172 @@ pub fn State.take_job(mut s: State) -> Option<simdeck.Job> {
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let p = Palette.of(s.theme)
-    let root = v.style(ui.Style { bg: .Some(p.base.bg) })
-    let page = v.style(ui.Style { pad: ui.Insets.all(16.0) })
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        if s.top > 0.0 { v.spacer("top", .Fill, .Fixed(s.top)) }
-        platforms(mut v, s)
-        if s.screen_of(s.shown) is .Some(screen) {
-            if s.listing.devices.find({ d => d.id == screen.id }) is .Some(d) {
-                screen_page(mut v, d, s, p)
-                return
+    let device: Option<simdeck.Device> = match s.screen_of(s.shown) {
+        .Some(screen) => s.listing.devices.find({ d => d.id == screen.id })
+        .None => .None
+    }
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) }) { mut v =>
+        // It lights up with the devices.
+        let glow: u32 = if device.is_some() { 0x5e0a19 } else if running_on(s, s.shown) > 0 { 0x4d0815 } else { 0x26060d }
+        v.rect("glow", ui.Box { h: if device.is_some() { .Fill } else { px(440.0) }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(glow), to: ink(BACK), vertical: true }) }) })
+        v.col("over", ui.Box { h: .Fill }) { mut v =>
+            if s.top > 0.0 { v.spacer("top", .Fill, px(s.top)) }
+            if device is .Some(d) {
+                platforms(mut v, s, 26.0)
+                screen_page(mut v, d, s)
+            } else {
+                platforms(mut v, s, 44.0)
+                list_page(mut v, s)
             }
         }
-        v.scroll("page", ui.Box { h: .Fill, gap: 20.0, style: page }) { mut v =>
-            for i in 0..s.listing.problems.len() { alert(mut v, "problem$i", s.listing.problems[i], p) }
-            if s.notice is .Some(text) { alert(mut v, "notice", text, p) }
-            if s.listing.loading && s.listing.devices.is_empty() && s.notice.is_none() {
-                v.text_box("loading", "Looking for devices…", .Fill, .Hug, v.style(ui.Style { color: .Some(p.base.muted) }))
-            }
-            active(mut v, s, p)
-            stopped(mut v, s, p)
-        }
-        ui.kit.divider_h(mut v, "line", s.theme)
-        ui.kit.switch_compact(mut v, "window", "Open the device's window", s.window, .ToggleWindow, s.theme)
     }
 }
 
-priv fn platforms(mut v: ui.View<Msg>, s: State) {
-    let pad = v.style(ui.Style { pad: ui.Insets { top: 12.0, right: 12.0, bottom: 4.0, left: 12.0 } })
-    v.row("platforms", ui.Box { style: pad }) { mut v =>
-        let shown: u64 = if s.shown is .Ios { 0 } else { 1 }
-        ui.kit.segments(mut v, "platform", [tab_of(s, .Ios), tab_of(s, .Android)], shown, 220.0, s.theme, { i => .Show { platform: if i == 0 { .Ios } else { .Android } } })
+// The titles are the tabs.
+priv fn platforms(mut v: ui.View<Msg>, s: State, size: f32) {
+    v.row("platforms", ui.Box { gap: size * 0.4, pad: ui.Insets { left: SIDE, top: 6.0, right: SIDE, bottom: 0.0 } }) { mut v =>
+        title(mut v, "ios", s, .Ios, size, 1.25)
+        title(mut v, "android", s, .Android, size, 2.8)
     }
+}
+
+// `wide` is the name's width against its size.
+priv fn title(mut v: ui.View<Msg>, key: str, s: State, platform: simdeck.Platform, size: f32, wide: f32) {
+    let hot = v.hover_within(v.scope_id().child(key))
+    let running = running_on(s, platform)
+    let color: u32 = if s.shown == platform { 0xffffff } else if hot { DIM } else { 0x7d6e71 }
+    v.stack(key, ui.Box { w: px(size * wide + 16.0), h: px(size * 1.24) }) { mut v =>
+        unseen(mut v, tab_of(s, platform), ui.Style { bg: .Some(ui.Color.clear()), radius: 8.0 }, .Show { platform })
+        v.row("over", ui.Box { h: .Fill }) { mut v =>
+            v.decorative()
+            v.text_box("name", name_of(platform), px(size * wide), .Fill, v.style(type_of(size, TITLES, color)))
+            if running > 0 { v.text_box("running", "$running", px(16.0), px(18.0), v.style(type_of(12.0, ui.FACE_SEMIBOLD, BRIGHT))) }
+        }
+    }
+}
+
+priv fn name_of(platform: simdeck.Platform) -> str { if platform is .Ios { "iOS" } else { "Android" } }
+
+priv fn running_on(s: State, platform: simdeck.Platform) -> u64 {
+    let running: u64 = 0
+    for d in s.listing.devices { if d.platform == platform && is_active(d) { running += 1 } }
+    running
 }
 
 /// A platform's name, with how many of its devices run.
 pub fn tab_of(s: State, platform: simdeck.Platform) -> str {
-    let name = if platform is .Ios { "iOS" } else { "Android" }
-    let running: u64 = 0
-    for d in s.listing.devices { if d.platform == platform && is_active(d) { running += 1 } }
-    if running == 0 { name } else { "$name · $running" }
+    let running = running_on(s, platform)
+    if running == 0 { name_of(platform) } else { "${name_of(platform)} · $running" }
 }
 
-priv fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State, p: Palette) {
-    let quiet = ui.kit.ButtonStyle { size: .Sm }
-    let bar = v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })
-    v.row("bar", ui.Box { gap: 12.0, align: .Center, style: bar }) { mut v =>
-        ui.kit.button(mut v, "close", "‹ Devices", quiet, s.theme, .CloseScreen)
-        labels(mut v, d, p)
-        ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm, disabled: d.busy.is_some() }, s.theme, act(d, .Stop))
+const SIDE: f32 = 20.0
+
+priv fn list_page(mut v: ui.View<Msg>, s: State) {
+    if s.listing.loading && s.listing.devices.is_empty() && s.notice.is_none() {
+        waiting(mut v, "loading", "Looking for devices…")
+        return
     }
-    ui.kit.divider_h(mut v, "line", s.theme)
-    if s.notice is .Some(text) { alert(mut v, "notice", text, p) }
-    if d.error is .Some(why) {
-        v.col("problem", ui.Box { style: bar }) { mut v => alert(mut v, "error", why, p) }
+    v.scroll("page", ui.Box { h: .Fill, gap: 26.0, pad: ui.Insets { left: SIDE, top: 16.0, right: SIDE, bottom: 20.0 } }) { mut v =>
+        for i in 0..s.listing.problems.len() { alert(mut v, "problem$i", s.listing.problems[i]) }
+        if s.notice is .Some(text) { alert(mut v, "notice", text) }
+        if running_on(s, s.shown) > 0 {
+            v.col("active", ui.Box { gap: 12.0 }) { mut v =>
+                for d in s.listing.devices { if is_active(d) && d.platform == s.shown { running(mut v, d, s) } }
+            }
+        }
+        stopped(mut v, s)
     }
-    let note = match d.busy {
-        .Some("stopping") => "Stopping the device…"
-        .Some(_) => "Starting the device…"
-        .None => s.screen_note.clone()
+    v.rect("line", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.1)) }) })
+    v.row("window", ui.Box { h: px(50.0), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+        line(mut v, "label", "Open the device's own window too", .Fill, type_of(13.0, ui.FACE_REGULAR, DIM))
+        v.decorative()
+        toggle(mut v, "switch", "Open the device's own window too", s.window, .ToggleWindow)
     }
-    if s.picture is .Some(size) && note.is_empty() {
-        picture(mut v, size, s)
-    } else if note.is_empty() {
-        let around = v.style(ui.Style { pad: ui.Insets.all(12.0) })
-        v.col("around", ui.Box { h: .Fill, style: around }) { mut v => v.surface("screen", SCREEN_SLOT, .Fill, .Fill) }
-    } else {
-        let centered = v.style(ui.Style { pad: ui.Insets.all(24.0) })
-        v.col("note", ui.Box { h: .Fill, justify: .Center, style: centered }) { mut v =>
-            v.text_box("text", note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.base.muted), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) }))
+}
+
+priv fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: px(38.0), h: px(22.0) }) { mut v =>
+        unseen(mut v, label, ui.Style { corners: .Capsule, ..if on { Tone.Strong } else { Tone.Soft }.style() }, move msg)
+        v.describe_switch(on)
+        v.row("over", ui.Box { h: .Fill, align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
+            v.rect("knob", ui.Box { w: px(16.0), h: px(16.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(0xffffff)) }) })
         }
     }
-    if d.busy.is_some() { return }
-    v.row("foot", ui.Box { justify: .Center, style: bar }) { mut v =>
-        v.row("buttons", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
-            if d.platform is .Android { device_button(mut v, "Back", .Back, s) }
-            device_button(mut v, "Home", .Home, s)
-            if d.platform is .Android { device_button(mut v, "Recents", .Recents, s) }
-        }
-    }
-}
-
-// What the tabs, the bar, the buttons and the margins take of the window's height.
-const AROUND_PICTURE: f32 = 176.0
-
-priv fn picture(mut v: ui.View<Msg>, size: (f32, f32), s: State) {
-    let scale = ((v.width() - 24.0) / size.0).min((v.height() - s.top - AROUND_PICTURE) / size.1).max(0.05)
-    let shown = ui.Size { w: size.0 * scale, h: size.1 * scale }
-    let round = v.style(ui.Style { radius: 12.0, clip_children: true })
-    v.col("around", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col("screen", ui.Box { w: .Fixed(shown.w), h: .Fixed(shown.h), style: round }) { mut v =>
-            if ui.ExternalSlot.new(SCREEN_SLOT) is .Some(slot) { v.image("picture", shown, ui.ImageId.external(slot)) }
-        }
-        v.on_input { move e => reply_to(e, s) }
-    }
-}
-
-priv fn reply_to(e: ui.InputEvent, s: State) -> ui.Reply<Msg> {
-    let x = (e.x / e.rect.w).max(0.0).min(1.0)
-    let y = (e.y / e.rect.h).max(0.0).min(1.0)
-    match e.kind {
-        .Down { button: .Left, .. } => .Send(.Input { input: .Touch { phase: .Down, x, y } })
-        .Move => if s.touching { .Send(.Input { input: .Touch { phase: .Move, x, y } }) } else { .Pass }
-        .Up { .. } => .Send(.Input { input: .Touch { phase: .Up, x, y } })
-        .Cancel => if s.touching { .Send(.Input { input: .Touch { phase: .Up, x, y } }) } else { .Pass }
-        .Wheel { dx, dy, .. } => .Send(.Input { input: .Scroll { x, y, dx: dx / e.rect.w, dy: dy / e.rect.h } })
-        .Key { key, .. } => .Send(.Input { input: .Key { key, mods: e.mods } })
-        .Text { text } => .Send(.Input { input: .Text { text: text.clone() } })
-        _ => .Pass
-    }
-}
-
-// Sized here: the page reserves too little width for a label as wide as "Home".
-priv fn device_button(mut v: ui.View<Msg>, label: str, button: Button, s: State) {
-    v.col(label, ui.Box { w: .Fixed(76.0) }) { mut v =>
-        ui.kit.button(mut v, "press", label, ui.kit.ButtonStyle { size: .Sm, fill: true }, s.theme, .Press { button })
-    }
-}
-
-/// The slot the host covers with the device's picture.
-pub const SCREEN_SLOT: u32 = 1
-
-priv struct Palette { base: ui.Theme, ok: ui.Color, danger: ui.Color }
-
-priv fn Palette.of(theme: ui.tokens.Theme) -> Palette {
-    let base = match theme { .Dark => ui.Theme.dark(), .Light => ui.Theme.light() }
-    Palette {
-        base
-        ok: ui.Color.from_rgb(theme.ink(.Ok).rgb, 1.0)
-        danger: ui.Color.from_rgb(theme.ink(.Danger).rgb, 1.0)
-    }
-}
-
-priv fn alert(mut v: ui.View<Msg>, key: str, text: str, p: Palette) {
-    let st = v.style(ui.Style { color: .Some(p.danger), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    v.text_box(key, text, .Fill, .Hug, st)
 }
 
 // A device being started counts, so a press on it shows its progress at the top.
 priv fn is_active(d: simdeck.Device) -> bool { d.running || d.busy.is_some() }
 
-priv fn active(mut v: ui.View<Msg>, s: State, p: Palette) {
-    if !s.listing.devices.any({ d => is_active(d) && d.platform == s.shown }) { return }
-    v.col("active", ui.Box { gap: 8.0 }) { mut v =>
-        let heading = v.style(ui.Style { color: .Some(p.base.muted), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
-        v.text_box("title", "Running", .Fill, .Hug, heading)
-        v.describe_heading()
-        card(mut v, s, p, { d => is_active(d) && d.platform == s.shown })
+priv fn running(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+    let card = v.style(ui.Style { radius: 18.0, squircle: true, bg: .Some(white(0.09)), border_w: 1.0, border: .Some(white(0.12)) })
+    v.col(d.id, ui.Box { gap: 16.0, pad: ui.Insets.all(16.0), style: card }) { mut v =>
+        v.row("about", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            glyph(mut v, d, true, 44.0)
+            labels(mut v, d, 16.0)
+            if d.busy.is_some() {
+                ui.kit.spinner(mut v, "spinner", 22.0, ink(BRIGHT))
+            } else if d.ram_bytes is .Some(bytes) {
+                v.text_box("ram", gigabytes(bytes), px(84.0), px(36.0), v.style(ui.Style { color: .Some(ink(TEXT)), font: ui.Font.aligned(27.0, TITLES, .Right) }))
+            }
+        }
+        if d.busy.is_none() {
+            v.row("actions", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                if s.has_screens { pill(mut v, "screen", "Open", .Fill, .Strong, .OpenScreen { platform: d.platform, id: d.id.clone() }) }
+                let other: simdeck.Mode = if d.mode == .Some(.Light) { .Full } else { .Light }
+                pill(mut v, "switch", if other is .Light { "Make light" } else { "Make full" }, px(104.0), .Soft, act(d, .Switch { mode: other, window: s.window }))
+                round(mut v, "stop", .Stop, "Stop ${d.name}", 36.0, .Soft, act(d, .Stop))
+            }
+        }
+        if d.error is .Some(why) { alert(mut v, "error", why) }
     }
 }
 
-priv fn stopped(mut v: ui.View<Msg>, s: State, p: Palette) {
+priv fn stopped(mut v: ui.View<Msg>, s: State) {
     if s.listing.devices.is_empty() { return }
     v.col("stopped", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("head", ui.Box { align: .Center }) { mut v =>
+            line(mut v, "title", "Start a device", .Fill, type_of(17.0, ui.FACE_SEMIBOLD, TEXT))
+            v.describe_heading()
+            v.row("modes", ui.Box { w: px(130.0), h: px(32.0), pad: ui.Insets.all(3.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.08)) }) }) { mut v =>
+                mode(mut v, "light", "Light", .Light, s)
+                mode(mut v, "full", "Full", .Full, s)
+            }
+        }
         if s.listing.devices.any({ d => !is_active(d) && d.platform == s.shown }) {
-            card(mut v, s, p, { d => !is_active(d) && d.platform == s.shown })
-        } else {
-            v.text_box("none", "No stopped device here.", .Fill, .Hug, v.style(ui.Style { color: .Some(p.base.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-        }
-    }
-}
-
-priv fn card(mut v: ui.View<Msg>, s: State, p: Palette, wanted: |simdeck.Device| -> bool) {
-    let style = v.style(ui.Style {
-        radius: 10.0, bg: .Some(p.base.surface)
-        border_w: 1.0, border: .Some(p.base.border), clip_children: true
-    })
-    v.col("card", ui.Box { style }) { mut v =>
-        let drawn: u64 = 0
-        for d in s.listing.devices {
-            if !wanted(d) { continue }
-            if drawn > 0 { ui.kit.divider_h(mut v, "above ${d.id}", s.theme) }
-            drawn += 1
-            row(mut v, d, s, p)
-        }
-    }
-}
-
-// Under this width a name and its buttons no longer fit on one line.
-const ONE_LINE_MIN: f32 = 420.0
-
-priv fn row(mut v: ui.View<Msg>, d: simdeck.Device, s: State, p: Palette) {
-    let pad = v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0) })
-    let one_line = v.width() >= ONE_LINE_MIN
-    v.col(d.id, ui.Box { gap: 6.0, style: pad }) { mut v =>
-        if one_line {
-            v.row("main", ui.Box { gap: 12.0, align: .Center }) { mut v =>
-                labels(mut v, d, p)
-                actions(mut v, d, s)
+            v.col("list", ui.Box {}) { mut v =>
+                for d in s.listing.devices { if !is_active(d) && d.platform == s.shown { row(mut v, d, s) } }
             }
         } else {
-            v.col("main", ui.Box { gap: 8.0 }) { mut v =>
-                labels(mut v, d, p)
-                actions(mut v, d, s)
-            }
+            line(mut v, "none", "No stopped device here.", .Fill, type_of(13.0, ui.FACE_REGULAR, DIM))
         }
-        if d.error is .Some(why) { alert(mut v, "error", why, p) }
     }
 }
 
-priv fn labels(mut v: ui.View<Msg>, d: simdeck.Device, p: Palette) {
-    v.col("labels", ui.Box { gap: 2.0 }) { mut v =>
-        let name = v.style(ui.Style { color: .Some(p.base.text), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
-        v.text_box("name", d.name, .Fill, .Fixed(18.0), name)
-        let ink = if d.running { p.ok } else { p.base.muted }
-        let detail = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-        v.text_box("detail", detail_of(d), .Fill, .Fixed(16.0), detail)
+priv fn mode(mut v: ui.View<Msg>, key: str, label: str, mode: simdeck.Mode, s: State) {
+    let on = s.mode == mode
+    let base = if on { ui.Style { bg: .Some(white(0.2)) } } else { Tone.Clear.style() }
+    let style = v.style(ui.Style { corners: .Capsule, color: .Some(ink(if on { 0xffffff } else { DIM })), font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center), text_align: .Some(.Center), pad: ui.Insets.zero(), ..base })
+    v.button_box(key, label, .Fill, .Fill, style, .Prefer { mode })
+    v.describe_radio(on)
+}
+
+priv fn row(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+    let hot = v.hover_within(v.scope_id().child(d.id))
+    // Past the text's edge, so names stay aligned with the heading.
+    v.col(d.id, ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 7.0) }) { mut v =>
+        v.row("main", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            glyph(mut v, d, false, 34.0)
+            labels(mut v, d, 14.0)
+            round(mut v, "start", .Play, "Start ${d.name}", 36.0, if hot { .Strong } else { .Soft }, act(d, .Start { mode: s.mode, window: s.window }))
+        }
+        if d.error is .Some(why) { alert(mut v, "error", why) }
     }
 }
 
-priv fn actions(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
-    let quiet = ui.kit.ButtonStyle { size: .Sm, disabled: d.busy.is_some() }
-    v.row("actions", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
-        if d.running {
-            if s.has_screens { ui.kit.button(mut v, "screen", "Screen", quiet, s.theme, .OpenScreen { platform: d.platform, id: d.id.clone() }) }
-            let other: simdeck.Mode = if d.mode == .Some(.Light) { .Full } else { .Light }
-            let label = if other is .Light { "Make light" } else { "Make full" }
-            ui.kit.button(mut v, "switch", label, quiet, s.theme, act(d, .Switch { mode: other, window: s.window }))
-            ui.kit.button(mut v, "stop", "Stop", quiet, s.theme, act(d, .Stop))
-        } else {
-            ui.kit.button(mut v, "light", "Start light", quiet, s.theme, act(d, .Start { mode: .Light, window: s.window }))
-            ui.kit.button(mut v, "full", "Start full", quiet, s.theme, act(d, .Start { mode: .Full, window: s.window }))
-        }
+priv fn labels(mut v: ui.View<Msg>, d: simdeck.Device, size: f32) {
+    v.col("labels", ui.Box { gap: 1.0 }) { mut v =>
+        line(mut v, "name", d.name, .Fill, type_of(size, ui.FACE_MEDIUM, TEXT))
+        line(mut v, "detail", detail_of(d), .Fill, type_of(12.0, ui.FACE_REGULAR, FAINT))
     }
 }
 
@@ -393,7 +340,6 @@ priv fn act(d: simdeck.Device, action: simdeck.Action) -> Msg {
 pub fn detail_of(d: simdeck.Device) -> str {
     let parts: Vec<str> = [d.os.clone()]
     if d.mode is .Some(mode) { parts.push(if mode is .Light { "Light" } else { "Full" }) }
-    if d.ram_bytes is .Some(bytes) { parts.push(gigabytes(bytes)) }
     if d.busy is .Some(what) { parts.push("$what…") }
     std.text.join(parts, " · ")
 }

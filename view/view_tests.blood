@@ -4,9 +4,9 @@ priv fn device(running: bool) -> simdeck.Device {
     simdeck.Device { id: "A", platform: .Ios, name: "iPhone", os: "iOS 26.2", running, mode: .None, ram_bytes: .None, busy: .None, error: .None }
 }
 
-test "a running device shows its mode and RAM" {
+test "a running device shows its mode" {
     let d = simdeck.Device { mode: .Some(.Light), ram_bytes: .Some(1_149_000_000), ..device(true) }
-    assert simdeck.view.detail_of(d) == "iOS 26.2 · Light · 1.1 GB"
+    assert simdeck.view.detail_of(d) == "iOS 26.2 · Light"
     assert simdeck.view.detail_of(device(false)) == "iOS 26.2"
 }
 
@@ -15,7 +15,7 @@ test "a press queues one job for the host, with the window choice" {
     let w = ui.Scene.open<simdeck.view.Msg>(128, 420.0, 600.0)
     let sh = ui.Window.headless(.Dark)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, simdeck.view.draw)
-    let light = ui.key("root").child("page").child("stopped").child("card").child("A").child("main").child("actions").child("light")
+    let light = ui.key("root").child("over").child("page").child("stopped").child("list").child("A").child("main").child("start").child("button")
     w.input_with(mut s, .Activate(light), simdeck.view.draw, { mut s, move m, move cmds => simdeck.view.on(mut s, move m, mut cmds); move cmds })
     assert s.jobs.len() == 1
     assert s.take_job() == .Some(simdeck.Job { platform: .Ios, id: "A", action: .Start { mode: .Light, window: true } })

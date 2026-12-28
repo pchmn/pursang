@@ -4,11 +4,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>simdeck</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #111113 }
+  html, body { margin: 0; height: 100%; background: #0a0708 }
+  @font-face { font-family: Titles; src: url(titles.ttf) }
   #surface { height: 100%; overflow: hidden; user-select: none; outline: none }
-  .screen { position: fixed; visibility: hidden; outline: none; border-radius: 12px; touch-action: none }
+  .screen { position: fixed; visibility: hidden; outline: none; touch-action: none; box-shadow: 0 0 0 7px #050304, 0 0 0 8px #5a5053, 0 14px 40px 8px #0008 }
   #error { color: #fb9890; font: 13px system-ui; padding: 16px; margin: 0 }
-  @media (prefers-color-scheme: light) { html, body { background: #fff } #error { color: #8e3e3a } }
 </style>
 <p id="error" role="alert" hidden></p>
 <div id="surface" data-capture-scroll="true" role="group" aria-label="Devices">

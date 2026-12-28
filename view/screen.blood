@@ -1,0 +1,85 @@
+/// The page that shows one device's screen.
+namespace simdeck.view
+
+/// The slot the host covers with the device's picture.
+pub const SCREEN_SLOT: u32 = 1
+
+const BEZEL: f32 = 7.0
+const FOOT_H: f32 = 68.0
+// What the tabs, the bar, the buttons and the frame take of the window's height.
+const AROUND_PICTURE: f32 = 182.0
+
+fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State) {
+    v.row("bar", ui.Box { h: px(54.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(SIDE - 6.0, 0.0) }) { mut v =>
+        round(mut v, "close", .Leave, "Devices", 36.0, .Clear, .CloseScreen)
+        labels(mut v, d, 15.0)
+        if d.busy.is_none() { round(mut v, "stop", .Stop, "Stop ${d.name}", 36.0, .Soft, act(d, .Stop)) }
+    }
+    let told = s.notice.is_some() || d.error.is_some()
+    if told {
+        v.col("told", ui.Box { gap: 8.0, pad: ui.Insets.xy(SIDE, 4.0) }) { mut v =>
+            if s.notice is .Some(text) { alert(mut v, "notice", text) }
+            if d.error is .Some(why) { alert(mut v, "error", why) }
+        }
+    }
+    let note = match d.busy {
+        .Some("stopping") => "Stopping the device…"
+        .Some(_) => "Starting the device…"
+        .None => s.screen_note.clone()
+    }
+    if s.picture is .Some(size) && note.is_empty() {
+        picture(mut v, size, s)
+    } else if note.is_empty() {
+        // The page draws the frame itself, around its canvas.
+        v.col("around", ui.Box { h: .Fill, pad: ui.Insets.all(BEZEL + 6.0) }) { mut v => v.surface("screen", SCREEN_SLOT, .Fill, .Fill) }
+    } else {
+        waiting(mut v, "note", note)
+    }
+    if d.busy.is_some() { return }
+    v.row("foot", ui.Box { h: px(FOOT_H), align: .Center, justify: .Center }) { mut v =>
+        let android = d.platform is .Android
+        let style = v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.09)), border_w: 1.0, border: .Some(white(0.12)) })
+        v.row("buttons", ui.Box { w: px(if android { 176.0 } else { 76.0 }), h: px(44.0), align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(18.0, 0.0), style }) { mut v =>
+            if android { round(mut v, "back", .Back, "Back", 40.0, .Clear, .Press { button: .Back }) }
+            round(mut v, "home", .Home, "Home", 40.0, .Clear, .Press { button: .Home })
+            if android { round(mut v, "recents", .Recents, "Recents", 40.0, .Clear, .Press { button: .Recents }) }
+        }
+    }
+}
+
+// Android puts its clock in the corner, and iPads and phones with a home button have nearly square ones. `web/page/screen.js` has the same.
+priv fn corner_of(size: ui.Size, platform: simdeck.Platform) -> f32 {
+    let (short, long) = (size.w.min(size.h), size.w.max(size.h))
+    short * if long / short < 1.9 { 0.03 } else if platform is .Android { 0.045 } else { 0.13 }
+}
+
+priv fn picture(mut v: ui.View<Msg>, size: (f32, f32), s: State) {
+    let scale = ((v.width() - 2.0 * SIDE) / size.0).min((v.height() - s.top - AROUND_PICTURE) / size.1).max(0.05)
+    let shown = ui.Size { w: size.0 * scale, h: size.1 * scale }
+    let radius = corner_of(shown, s.shown)
+    let frame = v.style(ui.Style { radius: radius + BEZEL, bg: .Some(ink(0x050304)), border_w: 1.0, border: .Some(white(0.3)), shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.55 })
+    let round = v.style(ui.Style { radius, clip_children: true })
+    v.col("around", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("frame", ui.Box { w: px(shown.w + 2.0 * BEZEL), h: px(shown.h + 2.0 * BEZEL), align: .Center, justify: .Center, style: frame }) { mut v =>
+            v.col("screen", ui.Box { w: px(shown.w), h: px(shown.h), style: round }) { mut v =>
+                if ui.ExternalSlot.new(SCREEN_SLOT) is .Some(slot) { v.image("picture", shown, ui.ImageId.external(slot)) }
+            }
+            v.on_input { move e => reply_to(e, s) }
+        }
+    }
+}
+
+priv fn reply_to(e: ui.InputEvent, s: State) -> ui.Reply<Msg> {
+    let x = (e.x / e.rect.w).max(0.0).min(1.0)
+    let y = (e.y / e.rect.h).max(0.0).min(1.0)
+    match e.kind {
+        .Down { button: .Left, .. } => .Send(.Input { input: .Touch { phase: .Down, x, y } })
+        .Move => if s.touching { .Send(.Input { input: .Touch { phase: .Move, x, y } }) } else { .Pass }
+        .Up { .. } => .Send(.Input { input: .Touch { phase: .Up, x, y } })
+        .Cancel => if s.touching { .Send(.Input { input: .Touch { phase: .Up, x, y } }) } else { .Pass }
+        .Wheel { dx, dy, .. } => .Send(.Input { input: .Scroll { x, y, dx: dx / e.rect.w, dy: dy / e.rect.h } })
+        .Key { key, .. } => .Send(.Input { input: .Key { key, mods: e.mods } })
+        .Text { text } => .Send(.Input { input: .Text { text: text.clone() } })
+        _ => .Pass
+    }
+}

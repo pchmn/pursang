@@ -25,7 +25,10 @@ export function openScreen({ relay, token, platform, id, onPicture, onClosed }) 
     const [x, y, w, h] = rect
     const scale = Math.min(w / canvas.width, h / canvas.height)
     const [width, height] = [canvas.width * scale, canvas.height * scale]
-    Object.assign(canvas.style, { left: `${x + (w - width) / 2}px`, top: `${y + (h - height) / 2}px`, width: `${width}px`, height: `${height}px` })
+    // As `corner_of` in view/screen.blood.
+    const [short, long] = [Math.min(width, height), Math.max(width, height)]
+    const radius = short * (long / short < 1.9 ? 0.03 : platform === 'android' ? 0.045 : 0.13)
+    Object.assign(canvas.style, { borderRadius: `${radius}px`, left: `${x + (w - width) / 2}px`, top: `${y + (h - height) / 2}px`, width: `${width}px`, height: `${height}px` })
   }
 
   const end = why => {
