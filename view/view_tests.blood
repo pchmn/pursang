@@ -29,11 +29,29 @@ test "starting a device opens its screen, live once it is on, and left when it s
     let cmds = ui.Cmds.new<simdeck.view.Msg>()
     simdeck.view.on(mut s, .Act { platform: .Ios, id: "A", action: .Start { mode: .Light, window: false } }, mut cmds)
     s.take_listing(listing(device(false)))
-    assert s.screen.is_some()
+    assert s.ios_screen.is_some()
     s.take_listing(listing(simdeck.Device { busy: .Some("starting"), ..device(true) }))
     assert s.live_screen().is_none()
     s.take_listing(listing(device(true)))
     assert s.live_screen().is_some()
     s.take_listing(listing(device(false)))
-    assert s.screen.is_none()
+    assert s.ios_screen.is_none()
+}
+
+test "changing platform keeps each one's screen, and shows only the current one" {
+    let phone = device(true)
+    let pixel = simdeck.Device { id: "P", platform: .Android, ..device(true) }
+    let s = simdeck.view.State { has_screens: true }
+    s.take_listing(simdeck.Listing { devices: [phone, pixel], problems: [], loading: false })
+    assert simdeck.view.tab_of(s, .Android) == "Android · 1"
+    let cmds = ui.Cmds.new<simdeck.view.Msg>()
+    simdeck.view.on(mut s, .OpenScreen { platform: .Ios, id: "A" }, mut cmds)
+    simdeck.view.on(mut s, .Show { platform: .Android }, mut cmds)
+    assert s.live_screen().is_none()
+    simdeck.view.on(mut s, .OpenScreen { platform: .Android, id: "P" }, mut cmds)
+    let .Some(shown) = s.live_screen() else { assert false; return }
+    assert shown.id == "P"
+    simdeck.view.on(mut s, .Show { platform: .Ios }, mut cmds)
+    let .Some(back) = s.live_screen() else { assert false; return }
+    assert back.id == "A"
 }

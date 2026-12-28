@@ -34,13 +34,14 @@ pub struct State {
     // What the host has to say itself, such as a lost server.
     pub notice: Option<str> = .None
     pub theme: ui.tokens.Theme = ui.tokens.Theme.Dark
-    // The platform whose stopped devices are listed.
     pub shown: simdeck.Platform = simdeck.Platform.Ios
     // Whether a start also opens the device's own window.
     pub window: bool = true
     // Whether the host can show a device's screen in place of its list.
     pub has_screens: bool = false
-    pub screen: Option<Screen> = .None
+    // One each, so changing platform comes back to the screen left there.
+    pub ios_screen: Option<Screen> = .None
+    pub android_screen: Option<Screen> = .None
     // What the host says while it has no picture; empty once it has one.
     pub screen_note: str = ""
     pub presses: Vec<Button> = []
@@ -57,33 +58,63 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
             s.jobs.push(simdeck.Job { platform, id: move id, action })
         }
         .ToggleWindow => s.window = !s.window
-        .Show { platform } => s.shown = platform
+        .Show { platform } => {
+            if s.shown == platform { return }
+            s.shown = platform
+            s.forget_picture()
+        }
         .OpenScreen { platform, id } => s.open_screen(platform, id)
-        .CloseScreen => s.screen = .None
+        .CloseScreen => s.set_screen(s.shown, .None)
         .Press { button } => s.presses.push(button)
     }
 }
 
 priv fn State.open_screen(mut s: State, platform: simdeck.Platform, id: str) {
-    s.screen = .Some(Screen { platform, id: id.clone() })
+    s.shown = platform
+    s.set_screen(platform, .Some(Screen { platform, id: id.clone() }))
+    s.forget_picture()
+}
+
+// Both belong to the screen shown until now.
+priv fn State.forget_picture(mut s: State) {
     s.screen_note = ""
     s.presses = []
 }
 
-/// Takes a new listing, and leaves the screen of a device that stopped.
+priv fn State.set_screen(mut s: State, platform: simdeck.Platform, move screen: Option<Screen>) {
+    match platform {
+        .Ios => s.ios_screen = move screen
+        .Android => s.android_screen = move screen
+    }
+}
+
+/// The screen open on `platform`, shown or not.
+pub fn State.screen_of(s: State, platform: simdeck.Platform) -> Option<Screen> {
+    match platform {
+        .Ios => s.ios_screen.clone()
+        .Android => s.android_screen.clone()
+    }
+}
+
+/// Takes a new listing, and leaves the screens of the devices that stopped.
 pub fn State.take_listing(mut s: State, move listing: simdeck.Listing) {
     s.listing = move listing
-    let .Some(screen) = s.screen.clone() else { return }
+    s.follow_screen(.Ios)
+    s.follow_screen(.Android)
+}
+
+priv fn State.follow_screen(mut s: State, platform: simdeck.Platform) {
+    let .Some(screen) = s.screen_of(platform) else { return }
     if s.listing.devices.any({ d => d.id == screen.id && is_active(d) }) {
-        s.screen = .Some(Screen { platform: screen.platform, id: screen.id.clone(), seen: true })
+        s.set_screen(platform, .Some(Screen { platform, id: screen.id, seen: true }))
     } else if screen.seen {
-        s.screen = .None
+        s.set_screen(platform, .None)
     }
 }
 
 /// The device whose screen the host should be showing now: open, on, and done starting.
 pub fn State.live_screen(s: State) -> Option<Screen> {
-    let .Some(screen) = s.screen.clone() else { return .None }
+    let .Some(screen) = s.screen_of(s.shown) else { return .None }
     if s.listing.devices.any({ d => d.id == screen.id && d.running && d.busy.is_none() }) { .Some(screen) } else { .None }
 }
 
@@ -105,7 +136,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.all(16.0) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         if s.top > 0.0 { v.spacer("top", .Fill, .Fixed(s.top)) }
-        if s.screen is .Some(screen) {
+        platforms(mut v, s)
+        if s.screen_of(s.shown) is .Some(screen) {
             if s.listing.devices.find({ d => d.id == screen.id }) is .Some(d) {
                 screen_page(mut v, d, s, p)
                 return
@@ -123,6 +155,22 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         ui.kit.divider_h(mut v, "line", s.theme)
         ui.kit.switch_compact(mut v, "window", "Open the device's window", s.window, .ToggleWindow, s.theme)
     }
+}
+
+priv fn platforms(mut v: ui.View<Msg>, s: State) {
+    let pad = v.style(ui.Style { pad: ui.Insets { top: 12.0, right: 12.0, bottom: 4.0, left: 12.0 } })
+    v.row("platforms", ui.Box { style: pad }) { mut v =>
+        let shown: u64 = if s.shown is .Ios { 0 } else { 1 }
+        ui.kit.segments(mut v, "platform", [tab_of(s, .Ios), tab_of(s, .Android)], shown, 220.0, s.theme, { i => .Show { platform: if i == 0 { .Ios } else { .Android } } })
+    }
+}
+
+/// A platform's name, with how many of its devices run.
+pub fn tab_of(s: State, platform: simdeck.Platform) -> str {
+    let name = if platform is .Ios { "iOS" } else { "Android" }
+    let running: u64 = 0
+    for d in s.listing.devices { if d.platform == platform && is_active(d) { running += 1 } }
+    if running == 0 { name } else { "$name · $running" }
 }
 
 priv fn screen_page(mut v: ui.View<Msg>, d: simdeck.Device, s: State, p: Palette) {
@@ -192,20 +240,18 @@ priv fn alert(mut v: ui.View<Msg>, key: str, text: str, p: Palette) {
 priv fn is_active(d: simdeck.Device) -> bool { d.running || d.busy.is_some() }
 
 priv fn active(mut v: ui.View<Msg>, s: State, p: Palette) {
-    if !s.listing.devices.any({ d => is_active(d) }) { return }
+    if !s.listing.devices.any({ d => is_active(d) && d.platform == s.shown }) { return }
     v.col("active", ui.Box { gap: 8.0 }) { mut v =>
         let heading = v.style(ui.Style { color: .Some(p.base.muted), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
         v.text_box("title", "Running", .Fill, .Hug, heading)
         v.describe_heading()
-        card(mut v, s, p, { d => is_active(d) })
+        card(mut v, s, p, { d => is_active(d) && d.platform == s.shown })
     }
 }
 
 priv fn stopped(mut v: ui.View<Msg>, s: State, p: Palette) {
     if s.listing.devices.is_empty() { return }
     v.col("stopped", ui.Box { gap: 8.0 }) { mut v =>
-        let shown: u64 = if s.shown is .Ios { 0 } else { 1 }
-        ui.kit.segments(mut v, "platform", ["iOS", "Android"], shown, 180.0, s.theme, { i => .Show { platform: if i == 0 { .Ios } else { .Android } } })
         if s.listing.devices.any({ d => !is_active(d) && d.platform == s.shown }) {
             card(mut v, s, p, { d => !is_active(d) && d.platform == s.shown })
         } else {
