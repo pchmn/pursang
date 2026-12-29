@@ -9,6 +9,7 @@ pub enum Msg {
     OpenScreen { platform: pursang.Platform, id: str }
     CloseScreen
     Press { button: Button }
+    TakeScreenshot
     Input { input: Input }
 }
 
@@ -60,6 +61,9 @@ pub struct State {
     // What the host says while it has no picture; empty once it has one.
     pub screen_note: str = ""
     pub presses: Vec<Button> = []
+    screenshot_asked: bool = false
+    // Whether the host just copied a screenshot, for as long as it wants to say so.
+    pub copied: bool = false
     // Size of the picture the host keeps in the slot `SCREEN_SLOT`, for a host that draws it in this window.
     pub picture: Option<(f32, f32)> = .None
     pub inputs: Vec<Input> = []
@@ -86,6 +90,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         .OpenScreen { platform, id } => s.open_screen(platform, id)
         .CloseScreen => s.set_screen(s.shown, .None)
         .Press { button } => s.presses.push(button)
+        .TakeScreenshot => s.screenshot_asked = true
         .Input { input } => {
             if input is .Touch { phase, .. } { s.touching = !(phase is .Up) }
             s.inputs.push(move input)
@@ -104,6 +109,8 @@ pub fn State.open_screen(mut s: State, platform: pursang.Platform, id: str) {
 priv fn State.forget_picture(mut s: State) {
     s.screen_note = ""
     s.presses = []
+    s.screenshot_asked = false
+    s.copied = false
     s.picture = .None
     s.inputs = []
     s.touching = false
@@ -153,6 +160,13 @@ pub fn State.live_screen_of(s: State, platform: pursang.Platform) -> Option<Scre
 pub fn State.take_press(mut s: State) -> Option<Button> {
     if s.presses.is_empty() { return .None }
     (try s.presses.remove(0)).ok()
+}
+
+/// Whether the user asked for a screenshot of the shown screen since the last call.
+pub fn State.take_screenshot(mut s: State) -> bool {
+    let asked = s.screenshot_asked
+    s.screenshot_asked = false
+    asked
 }
 
 /// What the user did on the picture since the last call.

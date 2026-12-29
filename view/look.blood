@@ -43,7 +43,7 @@ fn Tone.style(t: Tone) -> ui.Style {
 }
 
 @derive(Copy, Eq)
-enum Sign { Play, Stop, Restart, Leave, Back, Home, Recents }
+enum Sign { Play, Stop, Restart, Leave, Back, Home, Recents, Camera, Check }
 
 /// Drawn here: the page has no system symbols.
 fn sign(mut v: ui.View<Msg>, key: str, what: Sign, size: f32, color: ui.Color) {
@@ -78,6 +78,21 @@ fn sign(mut v: ui.View<Msg>, key: str, what: Sign, size: f32, color: ui.Color) {
                 c.line(spot(size, 0.74, 0.84), spot(size, 0.74, 0.16), pen)
             }
             .Home => c.arc(spot(size, 0.5, 0.5), size * 0.35, 0.0, 6.2831853, pen)
+            .Camera => {
+                c.line(spot(size, 0.08, 0.3), spot(size, 0.3, 0.3), pen)
+                c.line(spot(size, 0.3, 0.3), spot(size, 0.38, 0.16), pen)
+                c.line(spot(size, 0.38, 0.16), spot(size, 0.62, 0.16), pen)
+                c.line(spot(size, 0.62, 0.16), spot(size, 0.7, 0.3), pen)
+                c.line(spot(size, 0.7, 0.3), spot(size, 0.92, 0.3), pen)
+                c.line(spot(size, 0.92, 0.3), spot(size, 0.92, 0.86), pen)
+                c.line(spot(size, 0.92, 0.86), spot(size, 0.08, 0.86), pen)
+                c.line(spot(size, 0.08, 0.86), spot(size, 0.08, 0.3), pen)
+                c.arc(spot(size, 0.5, 0.57), size * 0.16, 0.0, 6.2831853, pen)
+            }
+            .Check => {
+                c.line(spot(size, 0.16, 0.54), spot(size, 0.4, 0.78), pen)
+                c.line(spot(size, 0.4, 0.78), spot(size, 0.84, 0.24), pen)
+            }
             .Recents => {
                 c.line(spot(size, 0.2, 0.2), spot(size, 0.8, 0.2), pen)
                 c.line(spot(size, 0.8, 0.2), spot(size, 0.8, 0.8), pen)

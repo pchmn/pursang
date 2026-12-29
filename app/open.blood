@@ -50,6 +50,7 @@ pub fn Open.follow(mut o: Open, mut s: pursang.view.State, now: u64, away: bool)
     if shown {
         for input in s.take_inputs() { if o.size.0 != 0 { Stage.ask(o.platform, .Input { input: input.clone(), size: o.size }) } }
         while s.take_press() is .Some(button) { Stage.ask(o.platform, .Press { button }) }
+        if s.take_screenshot() && o.screen is .Some(screen) { Stage.shoot(pursang.DeviceRef { platform: screen.platform, id: screen.id.clone() }) }
     }
     if Stage.news(o.platform) is .Some(news) {
         match news {

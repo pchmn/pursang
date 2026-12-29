@@ -87,6 +87,22 @@ pub fn take_press(handle: u64, mut out: [u8]) -> u32 {
     write_json(mut out, std.json.encode(button))
 }
 
+@export("take_screenshot")
+pub fn take_screenshot(handle: u64) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.take_screenshot()
+}
+
+@export("show_copied")
+pub fn show_copied(handle: u64, copied: bool) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.copied = copied
+    s.surface.win.invalidate()
+    true
+}
+
 /// Shows `text` in place of the screen, or the screen when it is empty.
 @export("note_screen")
 pub fn note_screen(handle: u64, text: [u8]) -> bool {

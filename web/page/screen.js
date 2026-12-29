@@ -136,6 +136,7 @@ export function openScreen({ relay, token, platform, id, onPicture, onClosed }) 
       place()
       if (back) canvas.focus({ preventScroll: true })
     },
+    focus: () => canvas.focus({ preventScroll: true }),
     press: button => {
       device.press(button)
       canvas.focus({ preventScroll: true })

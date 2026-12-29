@@ -21,6 +21,7 @@ const SCREENS: u32 = 6
 const RESTART: u32 = 7
 const ASK_PAGE: u32 = 8
 const TAKE_ASKED: u32 = 9
+const SCREENSHOT: u32 = 10
 
 // The only files served, so a path cannot reach another one.
 const PAGE_FILES: [(str, str); 15] = [
@@ -51,7 +52,7 @@ priv struct DevicesAnswer {
 }
 
 /// `web_dir` holds the page; when empty, only the API is served.
-pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.App needs { pursang.Deck, std.sys.Fs } {
+pub layer Api.App(move token: str, move web_dir: str, screens_port: u16, move tools_dir: str): http.App needs { pursang.Deck, pursang.Tools, std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/api/devices", LIST)?
         b.add(.Get, "/api/screens", SCREENS)?
@@ -59,6 +60,7 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
         b.add(.Post, "/api/devices/{platform}/{id}/stop", STOP)?
         b.add(.Post, "/api/devices/{platform}/{id}/switch", SWITCH)?
         b.add(.Post, "/api/devices/{platform}/{id}/restart", RESTART)?
+        b.add(.Post, "/api/devices/{platform}/{id}/screenshot", SCREENSHOT)?
         b.add(.Post, "/api/pages/{page}/screens", ASK_PAGE)?
         b.add(.Post, "/api/pages/{page}/screens/take", TAKE_ASKED)?
         b.add(.Get, "/", PAGE)?
@@ -94,6 +96,11 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
         if req.route_id == PAGE || req.route_id == PAGE_FILE {
             return http.Response.error_json(404, "not_found", "no such page")
         }
+        if req.route_id == SCREENSHOT {
+            let platform = try { read_platform(req)? } catch { http.Answered { answer } => return answer }
+            if pursang.copy_screenshot(platform, req.param(1) ?? "", tools_dir) is .Some(why) { return http.Response.error_json(502, "no_screenshot", why) }
+            return http.Response.empty(204)
+        }
         let job = try { read_job(req)? } catch { http.Answered { answer } => return answer }
         if !pursang.Deck.submit(move job) {
             return http.Response.error_json(409, "busy", "another action is running on this device")
@@ -102,12 +109,16 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
     }
 }
 
-priv fn read_job(req: http.Request) -> pursang.Job fails { http.Answered } {
-    let platform: pursang.Platform = match req.param(0) ?? "" {
+priv fn read_platform(req: http.Request) -> pursang.Platform fails { http.Answered } {
+    match req.param(0) ?? "" {
         "ios" => .Ios
         "android" => .Android
         _ => fail http.Answered { answer: http.Response.error_json(404, "not_found", "the platform is ios or android") }
     }
+}
+
+priv fn read_job(req: http.Request) -> pursang.Job fails { http.Answered } {
+    let platform = read_platform(req)?
     let action: pursang.Action = if req.route_id == STOP { .Stop } else {
         let wanted = req.json<ModeRequest>()?
         let (mode, window) = (wanted.mode, wanted.window)

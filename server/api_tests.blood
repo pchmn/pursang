@@ -7,6 +7,7 @@ layer FakeTools: pursang.Tools {
             return r#"[{"udid":"A","name":"iPhone","state":"Booted","platform":"iOS","osVersion":"26.2","managedDisabled":172,"managedTotal":173,"memory":{"bytes":5}}]"#
         }
         if argv[0] == "simslim" && argv[1] == "shutdown" { return "" }
+        if argv == ["/tools/screenshot.sh", "ios", "A"] { return "" }
         fail pursang.ToolError { tool: argv[0].clone(), message: "not installed, or not on PATH" }
     }
 }
@@ -17,7 +18,7 @@ const AUTH: str = "Authorization: Bearer secret\r\n"
 
 test "a request without the right token is refused, even on an unknown path" {
     provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
-        provide { pursang.server.Api.App("secret", "/web", 1234) } {
+        provide { pursang.server.Api.App("secret", "/web", 1234, "/tools") } {
             assert http.call(.Get, "/api/devices").status == 401
             assert http.call(.Get, "/nothing").status == 401
             assert http.call(.Get, "/api/devices", "Authorization: Bearer secre\r\n").status == 401
@@ -28,7 +29,7 @@ test "a request without the right token is refused, even on an unknown path" {
 
 test "the page needs no token, and no other file is served" {
     provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
-        provide { pursang.server.Api.App("secret", "/web", 1234) } {
+        provide { pursang.server.Api.App("secret", "/web", 1234, "/tools") } {
             std.sys.Fs.make_dir_all("/web")?
             std.sys.write_text("/web/index.html", "<p>hello</p>")?
             std.sys.write_text("/web/secret.txt", "no")?
@@ -43,7 +44,7 @@ test "the page needs no token, and no other file is served" {
 
 test "an action marks the device busy, refuses a second one, then clears" {
     provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
-        provide { pursang.server.Api.App("secret", "/web", 1234) } {
+        provide { pursang.server.Api.App("secret", "/web", 1234, "/tools") } {
             pursang.refresh(.Ios, folders())
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 202
             assert http.call(.Post, "/api/devices/ios/A/stop", AUTH).status == 409
@@ -59,7 +60,7 @@ test "an action marks the device busy, refuses a second one, then clears" {
 
 test "a start needs a known mode and platform" {
     provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
-        provide { pursang.server.Api.App("secret", "/web", 1234) } {
+        provide { pursang.server.Api.App("secret", "/web", 1234, "/tools") } {
             assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{}").status == 422
             assert http.call(.Post, "/api/devices/windows/A/stop", AUTH).status == 404
             assert http.call(.Post, "/api/devices/ios/A/start", AUTH, "{\"mode\":\"light\"}").status == 202
@@ -67,9 +68,22 @@ test "a start needs a known mode and platform" {
     }
 }
 
+test "a screenshot answers once it is copied, or says why it is not" {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
+        provide { pursang.server.Api.App("secret", "/web", 1234, "/tools") } {
+            assert http.call(.Post, "/api/devices/ios/A/screenshot").status == 401
+            assert http.call(.Post, "/api/devices/ios/A/screenshot", AUTH).status == 204
+            assert http.call(.Post, "/api/devices/windows/A/screenshot", AUTH).status == 404
+            let failed = http.call(.Post, "/api/devices/android/P/screenshot", AUTH)
+            assert failed.status == 502
+            assert body(failed).contains("No screenshot: not installed")
+        }
+    }
+}
+
 test "a screen asked of a page is given to that page, once" {
     provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
-        provide { pursang.server.Api.App("secret", "/web", 1234) } {
+        provide { pursang.server.Api.App("secret", "/web", 1234, "/tools") } {
             assert http.call(.Post, "/api/pages/P/screens", AUTH, "{\"platform\":\"ios\",\"id\":\"A\"}").status == 202
             assert body(http.call(.Post, "/api/pages/Q/screens/take", AUTH)) == "[]"
             assert body(http.call(.Post, "/api/pages/P/screens/take", AUTH)).contains("\"id\":\"A\"")

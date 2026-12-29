@@ -55,3 +55,15 @@ test "changing platform keeps each one's screen, and shows only the current one"
     let .Some(back) = s.live_screen() else { assert false; return }
     assert back.id == "A"
 }
+
+test "a screenshot is asked once, of the screen shown" {
+    let s = pursang.view.State { has_screens: true, listing: listing(device(true)) }
+    let cmds = ui.Cmds.new<pursang.view.Msg>()
+    pursang.view.on(mut s, .OpenScreen { platform: .Ios, id: "A" }, mut cmds)
+    pursang.view.on(mut s, .TakeScreenshot, mut cmds)
+    assert s.take_screenshot()
+    assert !s.take_screenshot()
+    pursang.view.on(mut s, .TakeScreenshot, mut cmds)
+    pursang.view.on(mut s, .Show { platform: .Android }, mut cmds)
+    assert !s.take_screenshot()
+}
