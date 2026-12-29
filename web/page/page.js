@@ -13,6 +13,7 @@ const address = new URLSearchParams(location.hash.slice(1))
 const token = address.get('token') ?? ''
 // The name another program asks this page by.
 const pageName = address.get('page')
+const SHOWN_KEY = `pursang.shown:${pageName}`
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 
@@ -43,6 +44,25 @@ async function main() {
     surface.redraw()
   }
 
+  const openDevice = device =>
+    withBytes(encoder.encode(JSON.stringify(device)), (at, length) => exports.open_screen(handle, at, length))
+
+  let restored = !pageName
+  // A page loaded again, as when ivin wakes it, comes back to the screen it showed.
+  const restoreScreen = ({ devices, loading }) => {
+    const saved = JSON.parse(localStorage.getItem(SHOWN_KEY) ?? 'null')
+    const device = saved && devices.find(({ platform, id }) => platform === saved.platform && id === saved.id)
+    if (!device && loading) return
+    restored = true
+    // The interface would wait for an off device to start.
+    if (device?.running || device?.busy) openDevice(saved)
+  }
+  const saveScreen = screen => {
+    if (!pageName || !restored) return
+    if (screen) localStorage.setItem(SHOWN_KEY, JSON.stringify({ platform: screen.platform, id: screen.id }))
+    else localStorage.removeItem(SHOWN_KEY)
+  }
+
   let reading = false
   const read = async () => {
     if (reading) return
@@ -53,9 +73,13 @@ async function main() {
       if (!answer.ok) return notice(`The server answered with an error (${answer.status}).`)
       const bytes = new Uint8Array(await answer.arrayBuffer())
       if (!withBytes(bytes, (at, length) => exports.load_listing(handle, at, length))) return notice('This page does not match the server: reload it.')
+      if (!restored) restoreScreen(JSON.parse(decoder.decode(bytes)))
       if (pageName) {
         const asked = await ask(`/api/pages/${encodeURIComponent(pageName)}/screens/take`, { method: 'POST' })
-        if (asked.ok) for (const device of await asked.json()) withBytes(encoder.encode(JSON.stringify(device)), (at, length) => exports.open_screen(handle, at, length))
+        if (asked.ok) for (const device of await asked.json()) {
+          restored = true
+          openDevice(device)
+        }
       }
       surface.redraw()
       followScreens()
@@ -117,7 +141,8 @@ async function main() {
   }
   // Opens, changes or closes the screens to match the interface.
   const followScreens = () => {
-    const live = ui.dead || (hiddenSince && Date.now() - hiddenSince > HIDDEN_SCREEN_MS) ? [] : take(exports.live_screens)
+    const resting = ui.dead || (hiddenSince && Date.now() - hiddenSince > HIDDEN_SCREEN_MS)
+    const live = resting ? [] : take(exports.live_screens)
     for (const screen of [...screens.values()]) {
       const wanted = live.find(({ platform, id }) => platform === screen.platform && id === screen.id)
       screen.leftAt = wanted?.shown ? null : screen.leftAt ?? Date.now()
@@ -125,6 +150,7 @@ async function main() {
       if (!kept) closeScreen(screen)
     }
     const wanted = live.find(screen => screen.shown)
+    if (!resting) saveScreen(wanted)
     const before = shown
     shown = wanted ? screens.get(wanted.platform) ?? null : null
     if (shown && shown === before) return
