@@ -9,7 +9,7 @@ declare module "node:child_process" {
     readonly stdout: Output
     readonly stderr: Output
     on(event: "error", listener: (error: Error) => void): void
-    on(event: "exit", listener: (code: number | null) => void): void
+    on(event: "exit", listener: (code: number | null, signal: string | null) => void): void
     kill(signal: "SIGTERM"): boolean
   }
   export function spawn(

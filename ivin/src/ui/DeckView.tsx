@@ -6,7 +6,7 @@ export function DeckView({ sessionId }: ViewProps) {
   const { deck, retry } = useDeck()
   switch (deck.state) {
     case "ready":
-      return <WebPage url={`${deck.url}&page=${encodeURIComponent(sessionId)}`} pageKey={pageKeyOf(sessionId)} />
+      return <WebPage url={`${deck.url}&page=${encodeURIComponent(sessionId)}`} pageKey={pageKeyOf(sessionId, deck.url)} />
     case "failed":
       return <ErrorMessage message={deck.message} onRetry={retry} />
     default:

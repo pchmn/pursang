@@ -42,8 +42,9 @@ export const makeDeck = (ctx: ServerContext) => {
   // Whether a view shows it: only then does something else stop it later.
   let held = false
 
-  const stop = () => {
+  const stop = (reason: string) => {
     clearTimeout(stopTimer)
+    if (child !== null) console.log(`The pursang server stops: ${reason}.`)
     run += 1
     child?.kill("SIGTERM")
     child = null
@@ -66,8 +67,8 @@ export const makeDeck = (ctx: ServerContext) => {
     const url = await whenReady(started)
     if (run !== thisRun) return
     state = { state: "ready", url }
-    started.on("exit", () => {
-      if (child === started) stop()
+    started.on("exit", (code, signal) => {
+      if (child === started) stop(`it ended by itself (exit code ${code}, signal ${signal})`)
     })
   }
 
@@ -75,10 +76,10 @@ export const makeDeck = (ctx: ServerContext) => {
   const release = () => {
     held = false
     clearTimeout(stopTimer)
-    stopTimer = setTimeout(stop, STOP_DELAY_MS)
+    stopTimer = setTimeout(() => stop(`no view was open for ${STOP_DELAY_MS / 1000} s`), STOP_DELAY_MS)
   }
 
-  ctx.signal.addEventListener("abort", stop)
+  ctx.signal.addEventListener("abort", () => stop("ivin unloads the plugin"))
 
   return {
     hold: () => {
@@ -99,7 +100,7 @@ export const makeDeck = (ctx: ServerContext) => {
       const thisRun = run
       start().catch((error: unknown) => {
         if (run !== thisRun) return
-        stop()
+        stop("it did not start")
         console.error(error)
         state = { state: "failed", message: messageOf(error) }
       })
