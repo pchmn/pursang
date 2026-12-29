@@ -29,6 +29,13 @@ pub shareable service Stage {
     /// Replaces the news not yet taken, and hands it back.
     fn tell(platform: pursang.Platform, move news: News) -> Option<News>
     fn news(platform: pursang.Platform) -> Option<News>
+    /// Asks for a screenshot, which a task of its own takes.
+    fn shoot(move device: pursang.DeviceRef)
+    /// Waits for the next screenshot to take; None once closed.
+    fn next_shot() -> Option<pursang.DeviceRef>
+    /// Tells how a screenshot ended: why it failed, or None.
+    fn shot_done(move error: Option<str>)
+    fn shot_news() -> Option<Option<str>>
     fn close()
 }
 
@@ -41,6 +48,11 @@ pub layer Stage.Memory: Stage {
     defer drop_latest(move ios_news)
     let android_news: std.sync.Channel<News> = std.sync.Channel.new<News>(0)
     defer drop_latest(move android_news)
+
+    let shots: std.sync.Channel<pursang.DeviceRef> = std.sync.Channel.new<pursang.DeviceRef>(0)
+    defer drop_shots(move shots)
+    let shot_ends: std.sync.Channel<Option<str>> = std.sync.Channel.new<Option<str>>(0)
+    defer drop_ends(move shot_ends)
 
     fn ask(platform: pursang.Platform, move ask: Ask) {
         let _ = match platform { .Ios => ios_asks.try_send(move ask), .Android => android_asks.try_send(move ask) }
@@ -58,7 +70,12 @@ pub layer Stage.Memory: Stage {
     fn news(platform: pursang.Platform) -> Option<News> {
         match platform { .Ios => ios_news.try_recv().ok(), .Android => android_news.try_recv().ok() }
     }
+    fn shoot(move device: pursang.DeviceRef) { let _ = shots.try_send(move device) }
+    fn next_shot() -> Option<pursang.DeviceRef> { (try shots.recv()).ok() }
+    fn shot_done(move error: Option<str>) { let _ = shot_ends.try_send(move error) }
+    fn shot_news() -> Option<Option<str>> { shot_ends.try_recv().ok() }
     fn close() {
+        std.sync.Channel.close(shots)
         std.sync.Channel.close(ios_asks)
         std.sync.Channel.close(android_asks)
     }
@@ -72,6 +89,10 @@ priv fn replace(latest: std.sync.Channel<News>, move news: News) -> Option<News>
 
 priv fn drop_asks(move asks: std.sync.Channel<Ask>) { std.sync.Channel.release(move asks) }
 
+priv fn drop_shots(move shots: std.sync.Channel<pursang.DeviceRef>) { std.sync.Channel.release(move shots) }
+
+priv fn drop_ends(move ends: std.sync.Channel<Option<str>>) { std.sync.Channel.release(move ends) }
+
 priv fn drop_latest(move latest: std.sync.Channel<News>) { std.sync.Channel.release(move latest) }
 
 /// Tells `news`, and drops what the window did not take in time.
@@ -81,6 +102,11 @@ pub fn tell(platform: pursang.Platform, move news: News) needs { Stage, pursang.
 
 pub fn drop_news(news: News) needs { pursang.sim.Apple } {
     if news is .Picture { object, .. } { pursang.sim.Apple.release(object) }
+}
+
+/// Takes the screenshots asked for, until the stage closes.
+pub fn take_screenshots(tools_dir: str) needs { Stage, pursang.Tools } {
+    while Stage.next_shot() is .Some(device) { Stage.shot_done(pursang.copy_screenshot(device.platform, device.id, tools_dir)) }
 }
 
 /// Holds the screens asked for on `platform`, one at a time, until the stage closes.

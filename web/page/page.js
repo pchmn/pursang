@@ -8,6 +8,7 @@ const HIDDEN_SCREEN_MS = 20_000
 // An Android screen takes about a second to open: it stays open behind the other platform's. An iOS one opens at once.
 const LEFT_SCREEN_MS = 300_000
 const SCREEN_SLOT = 1
+const COPIED_MS = 1500
 // In the fragment, which the browser never sends.
 const address = new URLSearchParams(location.hash.slice(1))
 const token = address.get('token') ?? ''
@@ -167,10 +168,31 @@ async function main() {
     shown?.opened?.place(rect)
   }
 
+  let copiedTimer
+  const showCopied = copied => {
+    guard(() => exports.show_copied(handle, copied))
+    surface.redraw()
+  }
+  const copyScreenshot = async ({ platform, id }) => {
+    try {
+      const answer = await ask(`/api/devices/${platform}/${encodeURIComponent(id)}/screenshot`, { method: 'POST' })
+      if (!answer.ok) return notice((await answer.json()).message ?? 'No screenshot.')
+    } catch {
+      return notice('No screenshot: the server does not answer.')
+    }
+    showCopied(true)
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(showCopied, COPIED_MS, false)
+  }
+
   const sendJobs = async () => {
     if (ui.dead) return
     followScreens()
     for (let button = take(exports.take_press); button; button = take(exports.take_press)) shown?.opened?.press(button)
+    if (guard(() => exports.take_screenshot(handle)) && shown) {
+      shown.opened?.focus()
+      void copyScreenshot(shown)
+    }
     for (let job = take(exports.take_job); job; job = take(exports.take_job)) {
       // A refusal means another action holds the device: the next reading shows which.
       await ask(job.path, { method: 'POST', body: JSON.stringify({ mode: job.mode, window: job.window }) }).catch(() => {})

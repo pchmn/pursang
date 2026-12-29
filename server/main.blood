@@ -15,7 +15,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno } {
         let signals = std.sys.Signals.open([.Int, .Term])?
         defer signals.close() ?? ()
         std.sys.Stdio.write_out("{\"url\":\"http://127.0.0.1:${std.sys.Net.local_port(listener)?}\",\"token\":\"$token\"}\n")?
-        provide { Api.App(token.clone(), std.sys.Env.var("PURSANG_WEB") ?? "", screens_port) } {
+        provide { Api.App(token.clone(), std.sys.Env.var("PURSANG_WEB") ?? "", screens_port, tools_dir.clone()) } {
             scope {
                 let a = fork { pursang.work(folders, tools_dir) }
                 let b = fork { pursang.work(folders, tools_dir) }

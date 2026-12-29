@@ -36,13 +36,18 @@ fn screen_page(mut v: ui.View<Msg>, d: pursang.Device, s: State) {
         waiting(mut v, "note", note)
     }
     if d.busy.is_some() { return }
-    v.row("foot", ui.Box { h: px(FOOT_H), align: .Center, justify: .Center }) { mut v =>
+    v.row("foot", ui.Box { h: px(FOOT_H), gap: 10.0, align: .Center, justify: .Center }) { mut v =>
         let android = d.platform is .Android
         let style = v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.09)), border_w: 1.0, border: .Some(white(0.12)) })
+        // As wide as the screenshot button, to keep the others centred.
+        v.spacer("even", px(44.0), px(44.0))
         v.row("buttons", ui.Box { w: px(if android { 176.0 } else { 76.0 }), h: px(44.0), align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(18.0, 0.0), style }) { mut v =>
             if android { round(mut v, "back", .Back, "Back", 40.0, .Clear, .Press { button: .Back }) }
             round(mut v, "home", .Home, "Home", 40.0, .Clear, .Press { button: .Home })
             if android { round(mut v, "recents", .Recents, "Recents", 40.0, .Clear, .Press { button: .Recents }) }
+        }
+        v.row("shot", ui.Box { w: px(44.0), h: px(44.0), align: .Center, justify: .Center, style }) { mut v =>
+            round(mut v, "screenshot", if s.copied { .Check } else { .Camera }, if s.copied { "Screenshot copied" } else { "Copy a screenshot" }, 40.0, .Clear, .TakeScreenshot)
         }
     }
 }

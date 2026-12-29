@@ -15,6 +15,8 @@ const LIVELY_NS: u64 = 250_000_000
 const FRAME_MS: u64 = 8
 const STILL_MS: u64 = 30
 const IDLE_MS: u64 = 250
+const COPIED_NS: u64 = 1_500_000_000
+const NOTICE_NS: u64 = 5_000_000_000
 
 priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, pursang.Tools, pursang.Deck, Stage, pursang.sim.Apple, pursang.sim.Kit, ui.WindowHost, ui.MacUnsafeHost } {
     let folders = pursang.folders()
@@ -26,6 +28,7 @@ priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, pursang.Tools, pursan
         let d = fork { pursang.keep_reading(folders) }
         let e = fork { hold_screens(.Ios, tools_dir) }
         let f = fork { hold_screens(.Android, tools_dir) }
+        let g = fork { take_screenshots(tools_dir) }
         show()
         Stage.close()
         pursang.Deck.close()
@@ -35,6 +38,7 @@ priv fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, pursang.Tools, pursan
         std.tasks.Task.join_ok(move d)
         std.tasks.Task.join_ok(move e)
         std.tasks.Task.join_ok(move f)
+        std.tasks.Task.join_ok(move g)
         0
     }
 }
@@ -54,6 +58,8 @@ priv fn show() needs { std.sys.Env, pursang.Deck, Stage, pursang.sim.Apple, ui.W
     let read_at: u64 = 0
     let listed_at: u64 = 0
     let changed_at: u64 = 0
+    // When to take back what the window says of a screenshot.
+    let told_until: Option<u64> = .None
     let seen_at = std.perf.now_ns()
     let ios = Open { platform: .Ios, size: (0, 0) }
     defer ios.forget()
@@ -87,6 +93,17 @@ priv fn show() needs { std.sys.Env, pursang.Deck, Stage, pursang.sim.Apple, ui.W
             }
         }
         if !state.inputs.is_empty() { changed_at = now }
+        if Stage.shot_news() is .Some(error) {
+            state.copied = error.is_none()
+            told_until = .Some(now + if state.copied { COPIED_NS } else { NOTICE_NS })
+            state.notice = error.clone()
+            r.invalidate_all()
+        } else if told_until is .Some(until) && now >= until {
+            told_until = .None
+            state.copied = false
+            state.notice = .None
+            r.invalidate_all()
+        }
         let away = now - seen_at > HIDDEN_SCREEN_NS
         if ios.follow(mut state, now, away) { r.invalidate_all() }
         if android.follow(mut state, now, away) { r.invalidate_all() }

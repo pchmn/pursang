@@ -1,0 +1,15 @@
+namespace pursang
+
+// Under the 10 s the page waits for an answer.
+const SCREENSHOT_LIMIT_S: u64 = 9
+
+/// Copies the device's screen to the clipboard; answers why it could not.
+pub fn copy_screenshot(platform: Platform, id: str, tools_dir: str) -> Option<str> needs { Tools } {
+    let name = if platform is .Ios { "ios" } else { "android" }
+    try {
+        let _ = Tools.run(["$tools_dir/screenshot.sh", name, id.clone()], SCREENSHOT_LIMIT_S)?
+        .None
+    } catch {
+        ToolError { message, .. } => .Some("No screenshot: $message")
+    }
+}
