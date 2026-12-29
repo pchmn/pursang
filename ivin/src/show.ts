@@ -5,6 +5,13 @@ import { pickDevice, type Device, type Shown } from "./rules/device.ts"
 const POLL_MS = 300
 const START_LIMIT_MS = 180_000
 
+interface Listing {
+  readonly devices: Device[]
+  readonly loading: boolean
+  readonly turn: number
+  readonly checked: number
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Opens pursang in the session on `wanted`'s screen, starts the device if it is off, and waits until it is on. */
@@ -39,10 +46,12 @@ export const showDevice = async (
     if (!answer.ok && answer.status !== 409) throw new MethodError("refused", `pursang answered ${answer.status} to ${path}.`)
     return answer
   }
-  const read = async () => (await (await ask("/api/devices")).json()) as { devices: Device[]; loading: boolean }
+  const read = async () => (await (await ask("/api/devices")).json()) as Listing
 
+  // The first answer can date from before a device stopped: it only asks for a new reading.
+  const { turn } = await read()
   let listing = await read()
-  while (listing.loading) {
+  while (listing.loading || listing.checked <= turn) {
     await inTime()
     listing = await read()
   }

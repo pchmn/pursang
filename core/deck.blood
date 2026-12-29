@@ -18,6 +18,8 @@ pub struct Shelf {
     loaded: bool = false
     refreshing: bool = false
     turn: u64 = 0
+    // The last reading that was kept or found nothing changed.
+    checked: u64 = 0
     // What `mark_of` gave before the reading kept, empty when the next one must be done; and when it was.
     mark: str = ""
     read_at: u64 = 0
@@ -49,6 +51,9 @@ pub shareable service Deck {
     fn keep(platform: Platform, turn: u64, mark: str, now: u64, reading: Result<Vec<Device>, str>)
     /// Whether the last reading still holds, `mark` being the devices' present one.
     fn is_current(platform: Platform, mark: str, now: u64) -> bool
+    /// Notes that reading `turn` found nothing changed.
+    fn confirm(platform: Platform, turn: u64)
+    fn freshness() -> Freshness
     /// The device as last known, or why there is none.
     fn device(platform: Platform, id: str) -> Result<Device, str>
     /// Shows a job's outcome, and drops the readings started before it.
@@ -142,6 +147,7 @@ pub layer Deck.Memory: Deck {
             s.shelf(platform, { mut shelf =>
                 if turn > shelf.turn {
                     shelf.turn = turn
+                    shelf.checked = turn
                     shelf.loaded = true
                     shelf.mark = if reading.is_ok() { mark.clone() } else { "" }
                     shelf.read_at = now
@@ -162,6 +168,16 @@ pub layer Deck.Memory: Deck {
             let current = false
             s.shelf(platform, { mut shelf => current = !mark.is_empty() && shelf.mark == mark && now - shelf.read_at < READING_LASTS_NS })
             current
+        })
+    }
+
+    fn confirm(platform: Platform, turn: u64) {
+        Shared.with_mutex(state, { mut s => s.shelf(platform, { mut shelf => if turn > shelf.checked { shelf.checked = turn } }) })
+    }
+
+    fn freshness() -> Freshness {
+        Shared.with_mutex(state, { mut s =>
+            Freshness { turn: s.turns, checked: if s.ios.checked < s.android.checked { s.ios.checked } else { s.android.checked } }
         })
     }
 
@@ -246,7 +262,10 @@ pub fn refresh(platform: Platform, folders: Folders) needs { Deck, Tools, std.sy
     let turn = Deck.turn()
     let now = std.sys.Clock.now()
     let mark = mark_of(platform, folders)
-    if Deck.is_current(platform, mark, now) { return }
+    if Deck.is_current(platform, mark, now) {
+        Deck.confirm(platform, turn)
+        return
+    }
     let reading: Result<Vec<Device>, str> = try { .Ok(read_devices(platform, folders)?) } catch {
         ToolError { tool, message } => .Err("$tool: $message")
     }
