@@ -41,6 +41,15 @@ const PAGE_FILES: [(str, str); 15] = [
     ("surface.wasm", "application/wasm")
 ]
 
+@derive(std.Json)
+priv struct DevicesAnswer {
+    devices: Vec<pursang.Device>
+    problems: Vec<str>
+    loading: bool
+    turn: u64
+    checked: u64
+}
+
 /// `web_dir` holds the page; when empty, only the API is served.
 pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.App needs { pursang.Deck, std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -70,7 +79,10 @@ pub layer Api.App(move token: str, move web_dir: str, screens_port: u16): http.A
         if req.route_id == LIST {
             pursang.Deck.want(.Ios)
             pursang.Deck.want(.Android)
-            return http.Response.json(200, pursang.Deck.listing())
+            // Before the listing, which can then only be newer than it says.
+            let freshness = pursang.Deck.freshness()
+            let listing = pursang.Deck.listing()
+            return http.Response.json(200, DevicesAnswer { devices: listing.devices, problems: listing.problems, loading: listing.loading, turn: freshness.turn, checked: freshness.checked })
         }
         if req.route_id == SCREENS { return http.Response.json(200, ScreensAnswer { port: screens_port }) }
         if req.route_id == ASK_PAGE {

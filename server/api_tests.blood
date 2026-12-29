@@ -78,6 +78,21 @@ test "a screen asked of a page is given to that page, once" {
     }
 }
 
+test "a listing counts as checked once both platforms were read after it, changed or not" {
+    provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
+        std.sys.Fs.make_dir_all("/sims/A")?
+        std.sys.write_text("/sims/A/device.plist", "")?
+        pursang.refresh(.Ios, folders())
+        pursang.refresh(.Android, folders())
+        let before = pursang.Deck.freshness()
+        assert before.checked <= before.turn
+        pursang.refresh(.Android, folders())
+        assert pursang.Deck.freshness().checked <= before.turn
+        pursang.refresh(.Ios, folders())
+        assert pursang.Deck.freshness().checked > before.turn
+    }
+}
+
 test "a missing tool hides its platform, not the other one" {
     provide { std.sys.MemFs, FakeTools, std.sys.Clock.Fixed, pursang.Deck.Memory } {
         std.sys.Fs.make_dir_all("/avd/P.avd")?

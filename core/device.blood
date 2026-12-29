@@ -45,3 +45,12 @@ pub struct Listing {
     // True until both platforms were read once.
     pub loading: bool
 }
+
+/// Tells whether a listing is newer than an earlier one: it is once its `checked` passes the earlier one's `turn`.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Freshness {
+    // The last reading started.
+    pub turn: u64
+    // The last reading done on both platforms.
+    pub checked: u64
+}
