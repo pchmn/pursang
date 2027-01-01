@@ -43,7 +43,7 @@ ln -s "$PWD/ivin" ~/.ivin/plugins/pursang
 
 The plugin runs the server that `/Applications/Pursang.app` holds. Set `pursang.folder` to the `Contents/Resources` of another build to use that one.
 
-An agent, or a script in one of ivin's sessions, starts a device and shows it beside that session with:
+Every session's agent gets the tool `pursang_show`, which starts a device and shows it beside the session. An agent started before the plugin offered it gets it at its next start. A script in one of ivin's sessions does the same with:
 
 ```sh
 ivin run pursang.show --args '{"device": "ios"}'

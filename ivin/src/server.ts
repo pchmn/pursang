@@ -25,18 +25,29 @@ export const activate = defineServer((ctx) => {
     "show",
     {
       description:
-        "Opens pursang beside the caller's session on a device's screen, starts the device if it is off, light by default, and waits until it is on. `device` is a name, or \"ios\" or \"android\" for the one that runs, else the user's usual one. A device that runs keeps its mode. Returns { platform, name, target }, `target` being the simulator's UDID or the emulator's adb serial.",
+        "Starts an iOS simulator or Android emulator and shows its screen in Pursang, beside the session. Use it whenever you need a device or the user asks to see an app on one, also when the device already runs, instead of `simctl boot`, `emulator`, or opening Simulator.app or Pursang.app. Waits until the device is on, up to 3 minutes. Returns { platform, name, target }: pass `target` to `xcrun simctl <command> <target>` on iOS, or to `adb -s <target>` on Android, never `booted`, since other devices may run. It does not install or open an app.",
       args: {
         type: "object",
-        properties: { device: { type: "string", minLength: 1 }, mode: { enum: ["light", "full"] } },
+        properties: {
+          device: {
+            type: "string",
+            minLength: 1,
+            description: "\"ios\" or \"android\" for the device that runs, else the user's usual one; or a device's name.",
+          },
+          mode: {
+            enum: ["light", "full"],
+            description: "Light by default. Use full only when light mode breaks what you test. A device that runs keeps its mode.",
+          },
+        },
         required: ["device"],
         additionalProperties: false,
       },
+      agentTool: true,
     },
-    ({ device, mode }, { caller }) => {
+    ({ device, mode }, { caller, signal }) => {
       const sessionId = "sessionId" in caller ? caller.sessionId : null
       if (sessionId === null) throw new MethodError("no_session", "Call it from a session of ivin.")
-      return showDevice(ctx, deck, sessionId, device, mode ?? "light").catch((error: unknown) => {
+      return showDevice(ctx, deck, sessionId, device, mode ?? "light", signal).catch((error: unknown) => {
         deck.releaseUnlessHeld()
         throw error
       })

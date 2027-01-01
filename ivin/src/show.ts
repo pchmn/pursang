@@ -21,9 +21,11 @@ export const showDevice = async (
   sessionId: string,
   wanted: string,
   mode: "light" | "full",
+  signal: AbortSignal,
 ): Promise<Shown> => {
   const end = Date.now() + START_LIMIT_MS
   const inTime = async () => {
+    signal.throwIfAborted()
     if (Date.now() > end) throw new MethodError("not_started", `${wanted} is not on after ${START_LIMIT_MS / 1000} s.`)
     await pause(POLL_MS)
   }
