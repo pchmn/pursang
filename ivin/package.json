@@ -11,6 +11,7 @@
     "name": "Pursang",
     "description": "Starts, stops and slims iOS simulators and Android emulators beside the chat.",
     "icon": "app-window",
+    "agentInstructions": "Start iOS simulators and Android emulators with pursang_show, also when the user says \"pursang\" or the device already runs: it shows the screen beside the session. Do not use simctl boot, emulator, or open Simulator.app or Pursang.app. Then pass the target it returns to xcrun simctl or adb -s.",
     "server": "src/server.ts",
     "ui": "src/ui.tsx",
     "settings": {
